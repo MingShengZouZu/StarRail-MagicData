@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Validate & Regression Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+
+      - name: Install UI test dependencies
+        working-directory: tests
+        run: npm ci
+
+      - name: Validate dataset & curves (55 checks)
+        run: python scripts/validate.py
+
+      - name: Run Python SDK & self-update tests (61 checks)
+        run: python tests/test_module.py
+
+      - name: Run UI regression tests (jsdom)
+        run: node tests/ui.test.js

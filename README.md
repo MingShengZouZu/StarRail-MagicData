@@ -12,12 +12,22 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-3b82f6?style=flat-square)](https://github.com/MingShengZouZu/StarRail-MagicData/releases/latest)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776ab?style=flat-square)](#开发者指南)
 [![Data](https://img.shields.io/badge/Offline%20Data-94%20角色%20%7C%20172%20光锥%20%7C%2064%20遗器-8b7bff?style=flat-square)](#数据精度与校验标准)
-[![Tests](https://img.shields.io/badge/Automated%20Tests-346%20Passed-22c55e?style=flat-square)](#本地测试与验证)
+[![CI](https://img.shields.io/github/actions/workflow/status/MingShengZouZu/StarRail-MagicData/ci.yml?branch=main&style=flat-square&label=CI%20Tests)](https://github.com/MingShengZouZu/StarRail-MagicData/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](LICENSE)
 
-[立即下载](#-快速开始) · [核心功能](#-核心功能详解) · [桌面端交互](#-无边框独立桌面端) · [双轨更新](#-双轨更新中心) · [开发者指南](#-开发者指南) · [常见问题](#-常见问题-faq)
+[立即下载](#-快速开始) · [界面预览](#-界面预览) · [核心功能](#-核心功能详解) · [桌面端交互](#-无边框独立桌面端) · [双轨更新](#-双轨更新中心) · [开发者指南](#-开发者指南) · [常见问题](#-常见问题-faq)
 
 </div>
+
+---
+
+## 📸 界面预览
+
+| 角色图鉴首页（无边框桌面端） | 角色星穹档案与养成材料 |
+| :---: | :---: |
+| ![角色图鉴首页](web/assets/preview/home.png) | ![角色星穹档案](web/assets/preview/detail.png) |
+| **1:1 交互式行迹图** | **养成计算器 & 开拓力刷取计划** |
+| ![交互式行迹图](web/assets/preview/trace.png) | ![养成计算器](web/assets/preview/calc.png) |
 
 ---
 
