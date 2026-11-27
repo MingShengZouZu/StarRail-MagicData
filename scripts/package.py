@@ -31,7 +31,7 @@ SKIP_EXT = {".pyc", ".map"}
 RELEASE = {
     "kind": "release",
     "dirs": ["web", "starrail_data", "config"],
-    "files": ["LICENSE", "VERSION", "pyproject.toml", "StarRail MagicData.pyw",
+    "files": ["LICENSE", "VERSION", "pyproject.toml", "StarRail MagicData.exe",
               "scripts/_py.bat", "scripts/serve.bat", "scripts/serve.py",
               "scripts/desktop.py", "scripts/self_update.py"],
     "skip": set(),
@@ -40,8 +40,8 @@ RELEASE = {
 SRC = {
     "kind": "src",
     "dirs": ["scripts", "tests", "data/raw", "starrail_data", "config"],
-    "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml", "StarRail MagicData.pyw",
-              "data/trace-layout.json", "web/assets/bg/starfield.png",
+    "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
+              "data/trace-layout.json", "web/assets/bg/starfield.png", "web/assets/app.ico",
               "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/calc.js", "web/style.css", "web/srdata.js"],
     "skip": {"starrail_data/data"},
 }
@@ -49,7 +49,7 @@ SRC = {
 APP_PATCH = {
     "kind": "app-patch",
     "dirs": ["scripts", "starrail_data"],
-    "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml", "StarRail MagicData.pyw",
+    "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
               "data/trace-layout.json",
               "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/calc.js", "web/style.css", "web/srdata.js"],
     "skip": {"starrail_data/data"},
@@ -210,7 +210,7 @@ RELEASE_README = '''# StarRailData 发行版 {version}
 1. 解压到任意目录（路径含中文也行）。
 2. 装 Python 3.9+（仅为了本机服务与 Python 包；只想看页面可跳过）。
 3. `python verify.py` → 看到 `OK StarRailData v{version} …` 即完整。
-4. 双击 `StarRail MagicData.pyw` 打开独立桌面窗口（需 `pip install pywebview`）；或运行 `scripts/serve.bat` 在浏览器打开，或直接双击 `web/index.html`。
+4. 直接双击 `StarRail MagicData.exe` 打开无边框独立桌面窗口（免 Python 环境）；或运行 `scripts/serve.bat` 在浏览器打开，或直接双击 `web/index.html`。
 
 > 发行版是只读的：页面「更新」按钮会提示“发行版不含构建脚本”，联网重建请用源码版。
 
@@ -218,7 +218,7 @@ RELEASE_README = '''# StarRailData 发行版 {version}
 
 | 路径 | 说明 |
 | --- | --- |
-| `StarRail MagicData.pyw` | 独立桌面窗口启动器（无黑框） |
+| `StarRail MagicData.exe` | 无边框独立桌面应用（免 Python、内置本机服务） |
 | `web/` | 静态站点：角色检索、详情、养成计算器，图标已本地化 |
 | `web/data.json` | 全量数据（{characters} 角色 / {cones} 光锥 / {items} 材料 / {relics} 套遗器） |
 | `web/srdata.js` | JS SDK（UMD）：浏览器 `window.SRData`、Node `require` |
@@ -257,11 +257,10 @@ SR.calc({ character: "黄泉", lightCone: "锋镝" }).totalCredits;
 INSTALL_MD_RELEASE = '''# 安装（发行版）
 
 1. 解压到任意目录。
-2. 装 Python 3.9+（可选，只为桌面窗口/本机服务/Python 模块）。
-3. `python verify.py` 校验。
-4. 双击 `StarRail MagicData.pyw` 打开独立桌面窗口，或运行 `scripts/serve.bat`，或双击 `web/index.html`。
+2. 直接双击 `StarRail MagicData.exe` 即可打开无边框独立桌面窗口（无需安装 Python）。
+3. 可选：`python verify.py` 校验完整性，或直接双击 `web/index.html` 在浏览器中离线浏览。
 
-无网络也可用；数据已内联。更新数据请改用源码版。
+无网络也可用；数据与立绘已本地化。更新数据请改用源码版。
 '''
 
 INSTALL_MD_SRC = '''# 安装（源码版）
@@ -271,7 +270,7 @@ INSTALL_MD_SRC = '''# 安装（源码版）
 
        python scripts/build.py --offline
 
-3. 启动：双击 `StarRail MagicData.pyw`（独立窗口），或运行 `scripts/serve.bat` → <http://127.0.0.1:8731/>。
+3. 启动：`python scripts/desktop.py`（无边框桌面窗口），或运行 `scripts/serve.bat` → <http://127.0.0.1:8731/>。
 4. 联网重建：`python scripts/update.py`（失败自动回滚）。
 5. 测试：`python scripts/validate.py`、`python tests/test_module.py`、
    `cd tests && npm i && node ui.test.js`。
@@ -338,11 +337,11 @@ def build(target, version, no_zip=False):
         "counts": counts,
         "dataGeneratedAt": data_gen,
         "entrypoints": (
-            {"desktop": "StarRail MagicData.pyw", "web": "web/index.html",
+            {"desktop": "StarRail MagicData.exe", "web": "web/index.html",
              "server": "scripts/serve.bat", "python": "import starrail_data",
              "cli": "python -m starrail_data", "data": "web/data.json", "verify": "python verify.py"}
             if target == "release" else
-            {"desktop": "StarRail MagicData.pyw", "build": "python scripts/build.py --offline",
+            {"desktop": "python scripts/desktop.py", "build": "python scripts/build.py --offline",
              "update": "python scripts/update.py", "validate": "python scripts/validate.py",
              "serve": "scripts/serve.bat", "package": "python scripts/package.py"}
         ),
@@ -370,13 +369,18 @@ def build(target, version, no_zip=False):
 
 def main(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", choices=["release", "src", "both"], default="both")
+    ap.add_argument("--target", choices=["release", "src", "app-patch", "both", "all"], default="both")
     ap.add_argument("--no-zip", action="store_true")
     args = ap.parse_args(argv)
 
     version = read_version()
     sync_package_data()          # 源码版也要检查一次数据同步（src 不收集 data/）
-    targets = ["release", "src"] if args.target == "both" else [args.target]
+    if args.target == "both":
+        targets = ["release", "src"]
+    elif args.target == "all":
+        targets = ["release", "src", "app-patch"]
+    else:
+        targets = [args.target]
     rc = 0
     for t in targets:
         rc |= build(t, version, args.no_zip)
