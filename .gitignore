@@ -1,0 +1,28 @@
+# 构建与分发产物（需要时用 scripts/package.py 或 PyInstaller 重新生成）
+dist/
+build/
+*.exe
+
+# 运行期产物
+.backup/
+data/.backup/
+data/update-log.json
+data/app-update-cache.json
+data/owned.json
+data/webview_profile/
+data/desktop-error.log
+web/update-log.js
+
+# 本地化图片素材（运行 python scripts/build.py 自动拉取，仅保留星空背景）
+web/assets/icon/
+web/assets/image/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Node（测试用）
+tests/node_modules/
+web/api/
+starrail_data/data/

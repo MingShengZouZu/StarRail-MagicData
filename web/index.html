@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StarRail MagicData</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand pywebview-drag-region">
+    <span class="logo">✦</span>
+    <div>
+      <h1>StarRail MagicData</h1>
+    </div>
+  </div>
+  <div class="topbar-drag pywebview-drag-region" aria-hidden="true"></div>
+  <nav class="nav">
+    <a class="navlink on" href="#" data-view="home">角色</a>
+    <a class="navlink" href="#/lightcones" data-view="lightcones">光锥</a>
+    <a class="navlink" href="#/relics" data-view="relics">遗器</a>
+    <a class="navlink" href="#/calc" data-view="calc">养成计算器</a>
+    <a class="navlink" href="#/update" data-view="update">更新<i class="nav-dot" id="nav-upd-dot" hidden aria-label="发现新版本"></i></a>
+    <button type="button" class="nav-help-btn" id="help-btn" title="智库使用指南" aria-label="智库使用指南">?</button>
+  </nav>
+  <div class="win-controls" id="win-controls" hidden>
+    <button type="button" class="win-btn" id="win-min" title="最小化" aria-label="最小化">&#x2212;</button>
+    <button type="button" class="win-btn" id="win-max" title="最大化 / 还原" aria-label="最大化或还原">&#x25A1;</button>
+    <button type="button" class="win-btn win-close" id="win-close" title="关闭" aria-label="关闭">&#x2715;</button>
+  </div>
+</header>
+
+<main id="app">
+  <section id="home">
+    <div class="calc-head">
+      <h2>角色图鉴 <span class="badge" id="home-count"></span></h2>
+      <p class="hint">点击任意角色查看 1→80 晋阶、行迹与配装推荐；悬停卡片右下角「+」可一键加入养成计算器。</p>
+    </div>
+    <div class="searchbox wide">
+      <input id="q" type="search" placeholder="搜索角色名 / 属性 / 命途，如：黄泉 / 雷 / 欢愉" autocomplete="off">
+      <kbd>/</kbd>
+    </div>
+    <div class="guide-banner" id="guide-banner" hidden>
+      <span class="guide-banner-txt">
+        <span>✦ 提示：按 <kbd>/</kbd> 快速搜索 · 点击角色半身图 / 光锥图标看高清大图 · 点「+」一键加入养成计算</span>
+      </span>
+      <span class="guide-banner-acts">
+        <button type="button" class="guide-more" id="guide-more">使用指南</button>
+        <button type="button" class="guide-close" id="guide-close" aria-label="不再提示" title="关闭提示">×</button>
+      </span>
+    </div>
+    <div class="home-bar">
+      <div class="filters" id="filters"></div>
+      <div class="home-meta" id="home-meta" hidden>
+        <button type="button" class="chip home-reset" id="home-reset" hidden>重置筛选</button>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <p class="empty" id="empty" hidden>没有匹配的角色</p>
+  </section>
+
+  <section id="detail" hidden></section>
+
+  <section id="trace" hidden></section>
+
+  <section id="lightcones" hidden>
+    <div class="calc-head">
+      <h2>光锥图鉴 <span class="badge" id="lc-count"></span></h2>
+      <p class="hint">竖版大图展示光锥卡面与叠影技能效果；点击任意光锥可放大查看完整图案、切换叠影 1–5 数值与 1→80 晋阶材料。</p>
+    </div>
+    <div class="searchbox wide">
+      <input id="lcq" type="search" placeholder="搜索光锥名 / 命途 / 技能名 / 效果，如：流逝 / 巡猎 / 暴击" autocomplete="off">
+    </div>
+    <div class="home-bar">
+      <div class="filters" id="lc-filters"></div>
+    </div>
+    <div class="lc-grid" id="lc-grid"></div>
+    <p class="empty" id="lc-empty" hidden>没有匹配的光锥</p>
+  </section>
+
+  <div class="lc-modal" id="lc-modal" hidden role="dialog" aria-modal="true" aria-label="光锥详情"></div>
+  <div class="lc-modal lc-art-modal" id="lc-art-modal" hidden role="dialog" aria-modal="true" aria-label="光锥立绘大图"></div>
+
+  <section id="relics" hidden>
+    <div class="calc-head">
+      <h2>遗器套装 <span class="badge" id="relic-count"></span></h2>
+      <p class="hint">套装效果与获取地点来自游戏数据与维基；「推荐角色」来自 Mar-7th/StarRailScore 社区评分模型，仅供参考。</p>
+    </div>
+    <div class="searchbox wide">
+      <input id="rq" type="search" placeholder="搜索套装名 / 效果 / 角色，如：暴击 / 死水 / 黄泉" autocomplete="off">
+    </div>
+    <div class="home-bar">
+      <div class="filters" id="relic-filters"></div>
+    </div>
+    <div id="relic-grid"></div>
+    <p class="empty" id="relic-empty" hidden>没有匹配的遗器</p>
+  </section>
+
+  <div class="lc-modal" id="relic-modal" hidden role="dialog" aria-modal="true" aria-label="遗器详情"></div>
+
+  <div class="lc-modal" id="help-modal" hidden role="dialog" aria-modal="true" aria-label="智库使用指南">
+    <div class="help-dialog">
+      <button type="button" class="lc-close" id="help-close" aria-label="关闭">×</button>
+      <h3>✦ 智库使用指南</h3>
+      <p class="hint">4 条高频实用技巧，随时可点顶栏右上角「?」查看。</p>
+      <ul class="help-list">
+        <li>
+          <span class="help-ico">🔍</span>
+          <div>
+            <b>点击立绘看高清大图</b>
+            <p>角色详情点左侧半身图可展开全身立绘；光锥列表点左侧图标直接看大图、点文字看详情（详情中再点图标看大图，关闭后自动回到详情）。</p>
+          </div>
+        </li>
+        <li>
+          <span class="help-ico">+</span>
+          <div>
+            <b>一键加入养成计算器</b>
+            <p>首页卡片右下角「+」或角色详情右上角圆形「+」可直接带入计算器，自动套用社区推荐遗器并在选择光锥时置顶推荐光锥。</p>
+          </div>
+        </li>
+        <li>
+          <span class="help-ico">🌳</span>
+          <div>
+            <b>交互式行迹图调级</b>
+            <p>多级技能通过节点两侧 <b>+ / −</b> 按钮调整等级，小属性与额外能力节点可直接双击快速点亮或取消，材料与体力实时联动。</p>
+          </div>
+        </li>
+        <li>
+          <span class="help-ico">⌨</span>
+          <div>
+            <b>键盘快捷操作</b>
+            <p>任意页面按 <kbd>/</kbd> 立即聚焦搜索框；按 <kbd>Esc</kbd> 逐层关闭大图、弹窗或返回上一页。</p>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <section id="update" hidden>
+    <div class="calc-head">
+      <h2>更新中心</h2>
+      <p class="hint">支持 <b>软件本体更新</b>（从 GitHub Releases 获取新版本与更新说明）与 <b>游戏数据更新</b>（拉取最新解包数据与图鉴素材）。</p>
+    </div>
+
+    <div class="panel app-upd-panel" id="app-upd-panel">
+      <div class="app-upd-head">
+        <div class="app-upd-title">
+          <h3>应用本体更新 <span class="badge" id="app-ver-badge">当前 v—</span></h3>
+          <span class="app-ver-diff" id="app-ver-diff" hidden></span>
+        </div>
+        <a class="app-gh-link" id="app-gh-link" href="#" target="_blank" rel="noopener" hidden>GitHub Release ↗</a>
+      </div>
+
+      <div class="upd-status-bar">
+        <span class="upd-dot off" id="app-upd-dot" aria-hidden="true"></span>
+        <span class="upd-live-txt" id="app-upd-live">检测应用版本状态…</span>
+        <button class="btn primary sm" id="app-upd-reload" hidden>刷新页面生效</button>
+        <button class="btn primary sm" id="app-upd-restart" hidden>重启服务并刷新</button>
+      </div>
+
+      <div class="upd-actions">
+        <button class="btn" id="app-upd-check" disabled>检查软件更新</button>
+        <button class="btn primary" id="app-upd-go" hidden>立即升级</button>
+        <button class="btn ghost" id="app-upd-rollback" hidden>回滚上一版本</button>
+        <span class="hint app-upd-meta" id="app-upd-meta"></span>
+      </div>
+
+      <div class="upd-subbar" id="app-upd-bar" hidden>
+        <div class="upd-subbar-head">
+          <span id="app-upd-bar-lbl">准备下载…</span>
+          <b id="app-upd-bar-pct">0%</b>
+        </div>
+        <div class="upd-subbar-track"><i id="app-upd-bar-fill"></i></div>
+      </div>
+
+      <div class="app-unconf" id="app-unconf" hidden>
+        <b>尚未绑定 GitHub 仓库</b>
+        <p class="hint">上传到 GitHub 后，打开 <code>config/app.json</code> 将 <code>"repo"</code> 改为 <code>"你的用户名/仓库名"</code> 即可启用一键检查与本体升级（升级只覆盖程序代码，自动保留本地 <code>web/assets/</code> 立绘与数据）。</p>
+      </div>
+
+      <div class="app-notes" id="app-upd-notes" hidden>
+        <div class="app-notes-head">
+          <b id="app-notes-title">更新内容</b>
+          <span class="hint" id="app-notes-date"></span>
+        </div>
+        <div class="app-notes-body" id="app-notes-body"></div>
+      </div>
+
+      <details class="app-history" id="app-upd-history" hidden>
+        <summary>历史版本记录 <span class="badge" id="app-hist-cnt"></span></summary>
+        <div class="app-hist-list" id="app-hist-list"></div>
+      </details>
+    </div>
+
+    <div class="panel upd-hero">
+      <div class="app-upd-head">
+        <h3>游戏数据更新 <span class="badge">角色 · 光锥 · 行迹 · 遗器</span></h3>
+      </div>
+      <div class="upd-status-bar">
+        <span class="upd-dot off" id="upd-dot" aria-hidden="true"></span>
+        <span class="upd-live-txt" id="upd-live">检测本机更新服务…</span>
+        <span class="upd-timer" id="upd-timer" hidden>0.0s</span>
+        <button class="btn danger sm" id="upd-cancel" hidden>中止</button>
+        <button class="btn primary sm" id="upd-reload" hidden>刷新载入新数据</button>
+      </div>
+
+      <div class="upd-actions">
+        <button class="btn primary" id="upd-run" disabled>立即更新</button>
+        <button class="btn" id="upd-check" disabled>检查更新</button>
+        <button class="btn ghost" id="upd-offline" disabled>离线重建</button>
+        <button class="btn ghost" id="upd-trace" disabled>仅重建行迹</button>
+        <label class="upd-opt" title="跳过图标下载与压缩，加快重建速度">
+          <input type="checkbox" id="upd-no-icons">
+          <span>跳过图标</span>
+        </label>
+        <label class="upd-opt" title="在线更新时同步拉取维基遗器套装效果">
+          <input type="checkbox" id="upd-with-relics">
+          <span>同步遗器</span>
+        </label>
+      </div>
+
+      <div class="upd-steps" id="upd-steps" hidden>
+        <div class="upd-step" data-step="1"><i>1</i><span>重建数据</span></div>
+        <div class="upd-step" data-step="2"><i>2</i><span>数据自检</span></div>
+        <div class="upd-step" data-step="3"><i>3</i><span>写入日志</span></div>
+      </div>
+
+      <div class="upd-subbar" id="upd-subbar" hidden>
+        <div class="upd-subbar-head">
+          <span id="upd-sub-lbl">下载素材</span>
+          <b id="upd-sub-pct">0%</b>
+        </div>
+        <div class="upd-subbar-track"><i id="upd-sub-fill"></i></div>
+      </div>
+
+      <div class="upd-diff" id="upd-diff" hidden></div>
+
+      <div class="upd-console" id="upd-console" hidden>
+        <div class="upd-console-head">
+          <span id="upd-out-title">执行输出</span>
+          <div class="upd-console-acts">
+            <button type="button" class="chip" id="upd-out-copy">复制日志</button>
+            <button type="button" class="chip" id="upd-out-close">收起</button>
+          </div>
+        </div>
+        <pre class="upd-out" id="upd-out" hidden></pre>
+      </div>
+
+      <p class="hint upd-help" id="upd-help">
+        按钮经本机服务 <code>scripts/serve.py</code> 调用 <code>scripts/update.py</code>；
+        双击 <b>serve.bat</b> 启动后访问 <code>http://127.0.0.1:8731</code> 即可点亮。
+      </p>
+    </div>
+
+    <div class="panel">
+      <h3>当前版本</h3>
+      <div class="vergrid" id="upd-ver"></div>
+    </div>
+
+    <div class="panel">
+      <h3>数据来源与网络访问说明 <span class="badge">透明清单</span></h3>
+      <p class="hint">本工具仅在点击对应更新按钮时由本机脚本发起只读 HTTPS 请求，不上传任何本地数据；「离线重建」与「仅重建行迹」完全不联网。</p>
+      <div class="src-grid">
+        <div class="src-item">
+          <div class="src-head"><b>Mar-7th/StarRailRes</b><span class="badge">核心数据 + 图片素材</span></div>
+          <div class="src-desc">拉取 12 份游戏解包 JSON（角色、光锥、晋阶、技能、行迹树、材料、命途、属性、遗器图标定义）及角色/光锥/材料/行迹图片素材。</div>
+          <div class="src-meta">触发：<b>立即更新</b> · 线路：<code>raw.githubusercontent.com</code> / <code>ghproxy.net</code> / <code>cdn.jsdelivr.net</code></div>
+        </div>
+        <div class="src-item">
+          <div class="src-head"><b>Mar-7th/StarRailScore</b><span class="badge">角色配装推荐</span></div>
+          <div class="src-desc">拉取 3 份社区评分模型配置（推荐外圈/内圈套装、主词条与副词条权重），用于角色详情与计算器「套用推荐」。</div>
+          <div class="src-meta">触发：<b>立即更新</b> · 线路：<code>raw.githubusercontent.com</code> / <code>ghproxy.net</code> / <code>cdn.jsdelivr.net</code></div>
+        </div>
+        <div class="src-item">
+          <div class="src-head"><b>米游社官方养成计算器接口</b><span class="badge">目录核对</span></div>
+          <div class="src-desc">只读获取官方当前已实装的角色列表（<code>/avatar/list</code>）与光锥列表（<code>/equipment/list</code>），与本地对比查漏。</div>
+          <div class="src-meta">触发：<b>检查更新</b> · 接口：<code>act-api-takumi.mihoyo.com/event/rpgcultivate</code></div>
+        </div>
+        <div class="src-item">
+          <div class="src-head"><b>BWIKI（biligame 星穹铁道维基）</b><span class="badge">遗器文案 & 掉落参考</span></div>
+          <div class="src-desc">拉取遗器套装的中文 2/4 件套效果与获取途径（隧洞/差分宇宙名称）；刷取计划默认掉落期望亦参考维基均衡 5 档。</div>
+          <div class="src-meta">触发：勾选<b>同步遗器</b>后点击<b>立即更新</b> · 接口：<code>wiki.biligame.com/sr/api.php</code></div>
+        </div>
+        <div class="src-item">
+          <div class="src-head"><b>GitHub Releases（应用本体）</b><span class="badge">版本检测 & 增量升级</span></div>
+          <div class="src-desc">查询绑定仓库的 Releases 列表以展示最新版本号与更新日志；点击升级时仅下载程序本体包并自动备份旧版，绝不覆盖本地立绘与数据。</div>
+          <div class="src-meta">触发：<b>检查软件更新 / 立即升级</b> · 配置：<code>config/app.json</code> · 接口：<code>api.github.com</code></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>最近更新 <span class="badge">本机日志</span></h3>
+      <div id="upd-log"></div>
+    </div>
+
+    <details class="panel upd-cli" id="upd-cmd" open>
+      <summary>命令行方式 <span class="badge">无服务 / 离线脚本</span></summary>
+      <p class="hint">Windows 双击项目根目录的 <b>update.bat</b>；或在终端执行：</p>
+      <div class="cmd"><code>python scripts/update.py</code><button class="chip" id="upd-copy">复制</button></div>
+      <p class="hint">
+        只检查不写文件 <code>--check</code> ·
+        离线重建 <code>--offline</code> ·
+        仅重建行迹图 <code>--only-trace</code> ·
+        跳过图标 <code>--no-icons</code> ·
+        同步遗器 <code>--with-relics</code> ·
+        跳过自检 <code>--no-validate</code>。
+        官方目录核对只能在本地脚本里做（浏览器调用米游社接口会被 CORS 拦掉）。
+      </p>
+    </details>
+  </section>
+
+  <section id="calc" hidden>
+    <div class="calc-head">
+      <h2>养成计算器</h2>
+      <p class="hint">配置角色、光锥、遗器与行迹图，实时汇总信用点、材料明细与刷取计划。</p>
+    </div>
+
+    <div class="calc-compat" hidden aria-hidden="true">
+      <input id="calc-char" list="char-list" autocomplete="off">
+      <input id="calc-cone" list="cone-list" autocomplete="off">
+      <input id="calc-from" type="number" min="1" max="80" step="1" value="1">
+      <input id="calc-from-range" type="range" min="1" max="80" step="1" value="1">
+      <input id="calc-to" type="number" min="1" max="80" step="1" value="80">
+      <input id="calc-to-range" type="range" min="1" max="80" step="1" value="80">
+    </div>
+
+    <div class="calc-slots" id="calc-slots"></div>
+    <p class="calc-warn hint" id="calc-warn"></p>
+
+    <div id="calc-trace-box" hidden></div>
+
+    <div id="calc-out"></div>
+  </section>
+
+  <div class="lc-modal calc-picker-modal" id="calc-picker" hidden role="dialog" aria-modal="true" aria-label="选择养成对象"></div>
+</main>
+
+<datalist id="char-list"></datalist>
+<datalist id="cone-list"></datalist>
+
+<footer>
+  <span id="meta">数据加载中…</span>
+  <a class="upd-link" href="#/update">更新 / 版本</a>
+</footer>
+
+<script src="data.js"></script>
+<script src="update-log.js"></script>
+<script src="srdata.js"></script>
+<script src="trace.js"></script>
+<script src="detail.js"></script>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

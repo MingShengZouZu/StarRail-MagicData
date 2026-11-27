@@ -1,0 +1,10 @@
+{
+  "name": "srdata-ui-tests",
+  "private": true,
+  "scripts": {
+    "test": "node ui.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

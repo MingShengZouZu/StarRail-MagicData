@@ -1,0 +1,326 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""StarRail MagicData 独立桌面窗口入口（基于 pywebview + Edge WebView2）。
+
+特性：
+  1. 不依赖外部浏览器，以独立原生窗口运行，关闭窗口自动停止后台本地服务；
+  2. 内嵌 scripts/serve.py 本地 HTTP 服务，页面内双轨更新中心 100% 可用；
+  3. 持久化 WebView2 配置目录（data/webview_profile/），养成计算器 localStorage 跨重启保留；
+  4. 单实例保护：重复启动时自动前置已有窗口，不重复占用端口；
+  5. 若本机未安装 pywebview，自动回退到默认浏览器模式。
+
+用法:
+    python scripts/desktop.py               # 启动桌面窗口
+    python scripts/desktop.py --debug       # 开启开发者工具
+    python scripts/desktop.py --port 8731   # 指定起始端口
+    python scripts/desktop.py --smoke-test  # 启动后自动校验并退出（供自检用）
+"""
+import argparse
+import ctypes
+import glob
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+ROOT = (os.path.dirname(os.path.abspath(sys.executable))
+        if getattr(sys, "frozen", False)
+        else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SCRIPTS_DIR = os.path.join(ROOT, "scripts")
+if os.path.isdir(SCRIPTS_DIR) and SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+import serve  # noqa: E402
+import self_update as _self_update_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
+
+WINDOW_TITLE = "StarRail MagicData · 星穹智库"
+DEFAULT_WIDTH = 1320
+DEFAULT_HEIGHT = 860
+MIN_SIZE = (960, 640)
+BG_COLOR = "#0b0f1a"
+PROFILE_DIR = os.path.join(ROOT, "data", "webview_profile")
+
+
+def _focus_existing_window() -> bool:
+    """Windows 下查找并前置已有桌面窗口；找到返回 True。"""
+    if os.name != "nt":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, WINDOW_TITLE)
+        if not hwnd:
+            return False
+        SW_RESTORE = 9
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def _notify_error(title: str, message: str):
+    """无控制台启动时弹窗提示错误，有控制台时同时输出到 stderr。"""
+    try:
+        if sys.stderr is not None:
+            print(f"[{title}] {message}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(title, message)
+        root.destroy()
+    except Exception:
+        pass
+
+
+def _find_window_icon():
+    """可选窗口图标（若项目内存在 .ico 则返回路径）。"""
+    for rel in ("web/assets/app.ico", "web/favicon.ico"):
+        p = os.path.join(ROOT, rel.replace("/", os.sep))
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def _find_python_with_webview():
+    """多版本 Python 共存时，自动寻找已安装 pywebview 的 pythonw/python 解释器。"""
+    cur = os.path.normcase(os.path.abspath(sys.executable))
+    candidates = []
+    seen = set()
+
+    def _add(p):
+        if not p:
+            return
+        ap = os.path.normcase(os.path.abspath(p))
+        if ap in seen or ap == cur or not os.path.isfile(p):
+            return
+        seen.add(ap)
+        candidates.append(p)
+
+    # 1. 优先查 PATH 中的 pythonw.exe / python.exe
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d:
+            continue
+        for exe in ("pythonw.exe", "python.exe") if os.name == "nt" else ("python3", "python"):
+            _add(os.path.join(d, exe))
+
+    # 2. Windows 常见安装路径兜底（如 %LOCALAPPDATA%\Programs\Python\Python3*\pythonw.exe）
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA") or ""
+        if local_app:
+            for pat in ("Python3*\\pythonw.exe", "Python3*\\python.exe"):
+                for hit in sorted(glob.glob(os.path.join(local_app, "Programs", "Python", pat)), reverse=True):
+                    _add(hit)
+
+    # 按目录去重检测：优先返回同目录的 pythonw.exe（无黑框）
+    checked_dirs = set()
+    for cand in candidates:
+        cdir = os.path.normcase(os.path.dirname(cand))
+        if cdir in checked_dirs:
+            continue
+        checked_dirs.add(cdir)
+        probe = os.path.join(os.path.dirname(cand), "python.exe") if os.name == "nt" else cand
+        if not os.path.isfile(probe):
+            probe = cand
+        try:
+            kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "timeout": 5}
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            rc = subprocess.run([probe, "-c", "import webview"], **kwargs).returncode
+            if rc == 0:
+                if os.name == "nt":
+                    pyw = os.path.join(os.path.dirname(cand), "pythonw.exe")
+                    return pyw if os.path.isfile(pyw) else probe
+                return probe
+        except Exception:
+            continue
+    return None
+
+
+def main(argv=None) -> int:
+    serve._safe_stdout()
+    ap = argparse.ArgumentParser(description="StarRail MagicData 独立桌面窗口")
+    ap.add_argument("--port", type=int, default=8731, help="起始监听端口（默认 8731）")
+    ap.add_argument("--debug", action="store_true", help="启用 WebView 开发者工具")
+    ap.add_argument("--smoke-test", action="store_true", help="启动验证后自动关闭窗口")
+    args = ap.parse_args(argv)
+
+    # 单实例前置（非 smoke-test 模式）
+    if not args.smoke_test and _focus_existing_window():
+        return 0
+
+    try:
+        import webview
+    except ImportError:
+        if os.environ.get("SR_DESKTOP_REEXEC") != "1":
+            alt_py = _find_python_with_webview()
+            if alt_py:
+                env = os.environ.copy()
+                env["SR_DESKTOP_REEXEC"] = "1"
+                cmd = [alt_py, os.path.abspath(__file__)] + (list(argv) if argv is not None else sys.argv[1:])
+                if args.smoke_test:
+                    return subprocess.run(cmd, cwd=ROOT, env=env).returncode
+                kwargs = {"cwd": ROOT, "env": env}
+                if os.name == "nt":
+                    kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                subprocess.Popen(cmd, **kwargs)
+                return 0
+        _notify_error(
+            "未安装 pywebview",
+            "未检测到 pywebview，将回退到默认浏览器模式。\n"
+            "如需独立桌面窗口，请执行：pip install pywebview",
+        )
+        return serve.main()
+
+    httpd, port, already_running = serve.start_server(args.port)
+    if not already_running and httpd is None:
+        _notify_error(
+            "端口被占用",
+            f"本机端口 {args.port}-{args.port + 9} 均被占用，请关闭占用程序或使用 --port 指定其他端口。",
+        )
+        return 1
+
+    server_thread = None
+    if httpd is not None:
+        server_thread = threading.Thread(target=httpd.serve_forever, name="sr-http", daemon=True)
+        server_thread.start()
+
+    url = f"http://127.0.0.1:{port}/?desktop=1"
+    os.makedirs(PROFILE_DIR, exist_ok=True)
+
+    window_ref = [None]
+
+    class DesktopAPI:
+        def __init__(self):
+            self._maximized = False
+
+        def minimize(self):
+            win = window_ref[0]
+            if win is not None:
+                win.minimize()
+
+        def toggle_maximize(self):
+            win = window_ref[0]
+            if win is None:
+                return False
+            if self._maximized:
+                win.restore()
+                self._maximized = False
+            else:
+                win.maximize()
+                self._maximized = True
+            return self._maximized
+
+        def is_maximized(self):
+            return self._maximized
+
+        def close(self):
+            win = window_ref[0]
+            if win is not None:
+                win.destroy()
+
+    def _restart_desktop(cur_port: int):
+        """应用本体自更新后的桌面端重启钩子。"""
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable]
+        else:
+            launcher = os.path.join(ROOT, "StarRail MagicData.pyw")
+            py_exe = sys.executable
+            if os.name == "nt" and py_exe.lower().endswith("python.exe"):
+                pyw = py_exe[:-10] + "pythonw.exe"
+                if os.path.isfile(pyw):
+                    py_exe = pyw
+            cmd = [py_exe, launcher] if os.path.isfile(launcher) else [py_exe, os.path.abspath(__file__), "--port", str(cur_port)]
+        try:
+            kwargs = {"cwd": ROOT}
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            subprocess.Popen(cmd, **kwargs)
+        except Exception:
+            pass
+        win = window_ref[0]
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+        if httpd is not None:
+            try:
+                httpd.shutdown()
+            except Exception:
+                pass
+
+    serve.RESTART_HOOK[0] = _restart_desktop
+
+    api = DesktopAPI()
+    window = webview.create_window(
+        WINDOW_TITLE,
+        url=url,
+        js_api=api,
+        width=DEFAULT_WIDTH,
+        height=DEFAULT_HEIGHT,
+        min_size=MIN_SIZE,
+        resizable=True,
+        frameless=True,
+        easy_drag=False,
+        shadow=True,
+        background_color=BG_COLOR,
+        text_select=True,
+        zoomable=True,
+    )
+    window_ref[0] = window
+
+    smoke_ok = [True]
+
+    def _smoke_worker(win):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5) as r:
+                if r.status != 200:
+                    smoke_ok[0] = False
+            time.sleep(1.5)
+        except Exception as e:
+            print(f"[smoke-test] failed: {e}", file=sys.stderr, flush=True)
+            smoke_ok[0] = False
+        finally:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+    gui = "edgechromium" if os.name == "nt" else None
+    icon = _find_window_icon()
+    start_kwargs = {
+        "gui": gui,
+        "debug": args.debug,
+        "private_mode": False,
+        "storage_path": PROFILE_DIR,
+    }
+    if icon:
+        start_kwargs["icon"] = icon
+
+    try:
+        if args.smoke_test:
+            webview.start(_smoke_worker, window, **start_kwargs)
+        else:
+            webview.start(**start_kwargs)
+    finally:
+        if httpd is not None:
+            try:
+                httpd.shutdown()
+                httpd.server_close()
+            except Exception:
+                pass
+        if server_thread is not None:
+            server_thread.join(timeout=2.0)
+
+    return 0 if smoke_ok[0] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

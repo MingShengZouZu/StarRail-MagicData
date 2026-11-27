@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "starrail-data"
+version = "1.2.0"
+description = "崩坏：星穹铁道 角色/光锥养成材料数据库（离线、无网络依赖）"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT（代码）／ 数据来源 AGPL-3.0（Mar-7th/StarRailRes）" }
+keywords = ["honkai", "star-rail", "material", "calculator", "dataset"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Games/Entertainment",
+]
+
+[project.scripts]
+srdata = "starrail_data.__main__:main"
+
+[tool.setuptools]
+packages = ["starrail_data"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+starrail_data = ["data/*.json"]

@@ -1,0 +1,618 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""本机预览 + 更新服务。
+
+做两件事：
+  1. 把 web/ 当静态站点提供（默认 http://127.0.0.1:8731）
+  2. 暴露 /api/status、/api/update：更新按钮走它
+     （按钮 → 本服务 → scripts/update.py，真正执行命令行脚本的就是它）
+
+安全约束：
+  - 只监听 127.0.0.1，不对外网开放
+  - POST 必须带 X-SR-Request: 1，且 Origin 必须是本机来源，防止其他网页 CSRF
+
+用法:
+    python scripts/serve.py            # 默认 8731
+    python scripts/serve.py 9000       # 指定端口
+"""
+import errno
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+def _safe_stdout():
+    """Windows 旧控制台/重定向时避免中文 print 抛 UnicodeEncodeError。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+ROOT = (os.path.dirname(os.path.abspath(sys.executable))
+        if getattr(sys, "frozen", False)
+        else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+WEB = os.path.join(ROOT, "web")
+UPDATE = os.path.join(ROOT, "scripts", "update.py")
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
+        ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml",
+        ".ico": "image/x-icon", ".webp": "image/webp"}
+
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+PORT = int(ARGS[0]) if ARGS else 8731
+NO_BROWSER = "--no-browser" in sys.argv or os.environ.get("SR_NO_BROWSER") == "1"
+READONLY = "--readonly" in sys.argv or os.environ.get("SR_READONLY") == "1"
+CAN_UPDATE = (not READONLY) and os.path.isfile(UPDATE)
+def _allowed_origins():
+    return {"http://127.0.0.1:%d" % SERVER_PORT, "http://localhost:%d" % SERVER_PORT}
+
+
+SERVER_PORT = PORT
+SERVER_HTTPD = [None]
+RESTART_HOOK = [None]
+UPDATE_LOCK = threading.Lock()   # 同一时间只允许一次更新
+STATE_LOCK = threading.Lock()
+APP_LOCK = threading.Lock()
+APP_STATE_LOCK = threading.Lock()
+APP_STATE = {
+    "running": False,
+    "stage": "",
+    "stageLabel": "",
+    "dlDone": 0,
+    "dlTotal": 0,
+    "filesDone": 0,
+    "filesTotal": 0,
+    "result": None,
+    "error": "",
+}
+
+
+def _load_self_update():
+    scripts_dir = os.path.join(ROOT, "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import self_update  # noqa: PLC0415
+    return self_update
+
+
+def _set_app_state(**kw):
+    with APP_STATE_LOCK:
+        APP_STATE.update(kw)
+
+
+def _run_app_update_worker(repo=None):
+    su = _load_self_update()
+    tmp_zip = None
+    try:
+        _set_app_state(running=True, stage="check", stageLabel="检查最新版本…",
+                       dlDone=0, dlTotal=0, filesDone=0, filesTotal=0, result=None, error="")
+        info = su.check_update(repo=repo)
+        if not info.get("ok"):
+            raise RuntimeError(info.get("error") or "检查版本失败")
+        if not info.get("configured"):
+            raise RuntimeError(info.get("message") or "尚未绑定 GitHub 仓库")
+        if not info.get("hasUpdate"):
+            _set_app_state(running=False, stage="done", stageLabel="当前已是最新版本",
+                           result={"ok": True, "alreadyLatest": True, "current": info.get("current")})
+            return
+        dl_url = info.get("downloadUrl")
+        if not dl_url:
+            raise RuntimeError("该 Release 没有可用的下载包")
+        cfg = su.read_config()
+        _set_app_state(stage="download", stageLabel=f"下载更新包（{info.get('assetName') or info.get('tag')}）…")
+        tmp_zip = su.download_release_zip(
+            dl_url,
+            mirrors=cfg.get("mirrors"),
+            on_progress=lambda done, total: _set_app_state(dlDone=done, dlTotal=total),
+        )
+        _set_app_state(stage="apply", stageLabel="校验备份并写入程序文件…")
+        res = su.apply_zip(
+            tmp_zip,
+            on_progress=lambda done, total, rel: _set_app_state(
+                filesDone=done, filesTotal=total, stageLabel=f"写入 {done}/{total} · {rel}"),
+        )
+        _set_app_state(running=False, stage="done", stageLabel="本体升级完成", result=res)
+    except Exception as e:  # noqa: BLE001
+        _set_app_state(running=False, stage="error", stageLabel="升级失败", error=str(e),
+                       result={"ok": False, "error": str(e)})
+    finally:
+        if tmp_zip and os.path.isfile(tmp_zip):
+            try:
+                os.remove(tmp_zip)
+            except OSError:
+                pass
+        APP_LOCK.release()
+
+
+def _schedule_restart():
+    def _do():
+        time.sleep(0.35)
+        hook = RESTART_HOOK[0]
+        if callable(hook):
+            try:
+                hook(SERVER_PORT)
+                return
+            except Exception:
+                pass
+        cmd = [sys.executable, os.path.abspath(__file__), str(SERVER_PORT), "--no-browser"]
+        if READONLY:
+            cmd.append("--readonly")
+        try:
+            kwargs = {"cwd": ROOT}
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            subprocess.Popen(cmd, **kwargs)
+        except Exception:
+            pass
+        srv = SERVER_HTTPD[0]
+        if srv is not None:
+            try:
+                srv.shutdown()
+            except Exception:
+                pass
+    threading.Thread(target=_do, daemon=True).start()
+ACTIVE_PROC = [None]
+CANCELLED = [False]
+UPDATE_STATE = {
+    "running": False,
+    "mode": "",
+    "stage": 0,
+    "totalStages": 3,
+    "stageLabel": "",
+    "startedAt": 0.0,
+    "subDone": 0,
+    "subTotal": 0,
+    "subLabel": "",
+    "cancelled": False,
+    "lines": [],
+}
+
+
+def _set_progress(**kw):
+    with STATE_LOCK:
+        UPDATE_STATE.update(kw)
+
+
+def _kill_proc_tree(p):
+    if not p:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        else:
+            p.terminate()
+    except Exception:
+        try:
+            p.kill()
+        except Exception:
+            pass
+
+
+def _append_line(line):
+    with STATE_LOCK:
+        if "== 1/3" in line:
+            UPDATE_STATE["stage"] = 1
+            UPDATE_STATE["stageLabel"] = "1/3 重建数据"
+            UPDATE_STATE["subDone"] = 0
+            UPDATE_STATE["subTotal"] = 0
+            UPDATE_STATE["subLabel"] = ""
+        elif "== 2/3" in line:
+            UPDATE_STATE["stage"] = 2
+            UPDATE_STATE["stageLabel"] = "2/3 数据自检"
+            UPDATE_STATE["subDone"] = 0
+            UPDATE_STATE["subTotal"] = 0
+            UPDATE_STATE["subLabel"] = ""
+        elif "== 3/3" in line:
+            UPDATE_STATE["stage"] = 3
+            UPDATE_STATE["stageLabel"] = "3/3 写入日志"
+            UPDATE_STATE["subDone"] = 0
+            UPDATE_STATE["subTotal"] = 0
+            UPDATE_STATE["subLabel"] = ""
+        elif "== 1/1" in line:
+            UPDATE_STATE["stage"] = 1
+            UPDATE_STATE["stageLabel"] = "1/1 重建行迹图"
+        elif "== 只读检查" in line:
+            UPDATE_STATE["stage"] = 1
+            UPDATE_STATE["stageLabel"] = "核对官方目录"
+        elif "同步维基遗器" in line:
+            UPDATE_STATE["stageLabel"] = "1/3 同步遗器维基"
+        m_todo = re.search(r"待下\s+(\d+)", line)
+        if m_todo:
+            tot = int(m_todo.group(1))
+            if tot > 0:
+                UPDATE_STATE["subDone"] = 0
+                UPDATE_STATE["subTotal"] = tot
+                UPDATE_STATE["subLabel"] = "下载素材"
+        m_ico = re.search(r"图标\s+(\d+)/(\d+)", line)
+        if m_ico:
+            UPDATE_STATE["subDone"] = int(m_ico.group(1))
+            UPDATE_STATE["subTotal"] = int(m_ico.group(2))
+            UPDATE_STATE["subLabel"] = "下载素材"
+        UPDATE_STATE["lines"].append(line)
+        if len(UPDATE_STATE["lines"]) > 120:
+            UPDATE_STATE["lines"] = UPDATE_STATE["lines"][-120:]
+
+
+def _get_progress():
+    with STATE_LOCK:
+        st = dict(UPDATE_STATE)
+        st["lines"] = list(UPDATE_STATE["lines"][-80:])
+    if st["running"] and st["startedAt"]:
+        st["elapsed"] = round(time.time() - st["startedAt"], 1)
+    else:
+        st["elapsed"] = 0.0
+    return st
+
+
+class Srv(ThreadingHTTPServer):
+    """单实例 + 端口独占：占用时直接失败，不抢别人的端口。"""
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def _is_our_server(port=None):
+    target = PORT if port is None else port
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/status" % target, timeout=1.5) as r:
+            return json.loads(r.read().decode("utf-8")).get("server") == "serve.py"
+    except Exception:
+        return False
+
+
+def _open_browser(port=None):
+    if NO_BROWSER:
+        return
+    target = SERVER_PORT if port is None else port
+    try:
+        webbrowser.open("http://127.0.0.1:%d/" % target)
+    except Exception:
+        pass
+
+
+def run_update(extra, timeout, mode="full"):
+    py_exe = sys.executable
+    if getattr(sys, "frozen", False):
+        py_exe = shutil.which("python") or shutil.which("python3") or "python"
+    cmd = [py_exe, "-u", UPDATE] + extra + ["--json"]
+    t0 = time.time()
+    total = 1 if mode in ("check", "trace") else 3
+    init_label = {"check": "核对官方目录", "trace": "1/1 重建行迹图"}.get(mode, "1/3 重建数据")
+    CANCELLED[0] = False
+    _set_progress(running=True, mode=mode, stage=1, totalStages=total,
+                  stageLabel=init_label, startedAt=t0,
+                  subDone=0, subTotal=0, subLabel="", cancelled=False, lines=[])
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    popen_kw = dict(cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, env=env, encoding="utf-8", errors="replace", bufsize=1)
+    if os.name == "nt" and getattr(sys, "frozen", False):
+        popen_kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    p = subprocess.Popen(cmd, **popen_kw)
+    with STATE_LOCK:
+        ACTIVE_PROC[0] = p
+    timed_out = [False]
+
+    def _kill():
+        timed_out[0] = True
+        _kill_proc_tree(p)
+
+    timer = threading.Timer(timeout, _kill)
+    timer.start()
+    raw_lines = []
+    data = None
+    try:
+        for raw in p.stdout:
+            line = raw.rstrip("\r\n")
+            if line.startswith("__JSON__"):
+                try:
+                    data = json.loads(line[len("__JSON__"):])
+                except Exception:
+                    data = None
+            else:
+                raw_lines.append(line)
+                _append_line(line)
+        p.wait()
+    finally:
+        timer.cancel()
+        with STATE_LOCK:
+            ACTIVE_PROC[0] = None
+        _set_progress(running=False, subDone=0, subTotal=0, subLabel="", cancelled=CANCELLED[0])
+    if CANCELLED[0]:
+        return {"code": -1, "cancelled": True, "seconds": round(time.time() - t0, 1),
+                "result": {"ok": False, "cancelled": True},
+                "output": "\n".join(raw_lines[-60:] + ["\n[已中止] 已由用户手动终止更新进程。"])[-8000:]}
+    if timed_out[0]:
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    tail = "\n".join(raw_lines[-80:])
+    return {"code": p.returncode, "seconds": round(time.time() - t0, 1),
+            "result": data, "output": tail[-8000:]}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "StarRailData/1.1"
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", cors=None):
+        raw = body if isinstance(body, bytes) else body.encode("utf-8")
+        no_store = getattr(self, "_no_store", False)
+        self._no_store = False
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0" if no_store else "no-store")
+        if no_store:
+            self.send_header("Pragma", "no-cache")
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", cors)
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-SR-Request")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Vary", "Origin")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _json(self, code, obj, cors=None):
+        self._send(code, json.dumps(obj, ensure_ascii=False), cors=cors)
+
+    def do_OPTIONS(self):
+        return self._send(403, "forbidden", "text/plain; charset=utf-8")
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/update/progress":
+            return self._json(200, {"ok": True, **_get_progress()})
+        if path == "/api/app/status":
+            try:
+                su = _load_self_update()
+                cfg = su.read_config()
+                repo = cfg.get("repo", "")
+                with APP_STATE_LOCK:
+                    prog = dict(APP_STATE)
+                return self._json(200, {
+                    "ok": True,
+                    "current": su.read_version(),
+                    "repo": repo,
+                    "configured": bool(repo and "/" in repo and not repo.startswith("<")),
+                    "backup": su.get_backup_info(),
+                    "progress": prog,
+                })
+            except Exception as e:
+                return self._json(500, {"ok": False, "error": str(e)})
+        if path == "/api/app/progress":
+            with APP_STATE_LOCK:
+                prog = dict(APP_STATE)
+            return self._json(200, {"ok": True, **prog})
+        if path == "/api/status":
+            try:
+                with open(os.path.join(WEB, "data.json"), encoding="utf-8") as f:
+                    d = json.load(f)
+                meta = d.get("meta", {})
+                try:
+                    with open(os.path.join(ROOT, "data", "update-log.json"), encoding="utf-8") as f:
+                        log = json.load(f)[:10]
+                except Exception:
+                    log = []
+                return self._json(200, {"ok": True, "generatedAt": meta.get("generatedAt"),
+                                        "counts": meta.get("counts"), "log": log,
+                                        "busy": UPDATE_LOCK.locked(),
+                                        "canUpdate": CAN_UPDATE,
+                                        "server": "serve.py"})
+            except Exception as e:
+                return self._json(500, {"ok": False, "error": str(e)})
+        if path == "/favicon.ico":
+            return self._send(204, "", "image/x-icon")
+        # 其余 /api/* 是静态数据文件（web/api/*.json），按静态资源返回
+        return self._static(path)
+
+    def _static(self, path):
+        rel = urllib.parse.unquote(path.lstrip("/")) or "index.html"
+        web_abs = os.path.abspath(WEB)
+        full = os.path.abspath(os.path.join(web_abs, rel))
+        try:
+            in_web = os.path.commonpath([web_abs, full]) == web_abs
+        except ValueError:
+            in_web = False
+        if not in_web:
+            return self._send(403, "forbidden", "text/plain; charset=utf-8")
+        if not os.path.isfile(full):
+            return self._send(404, "not found", "text/plain; charset=utf-8")
+        ext = os.path.splitext(full)[1].lower()
+        with open(full, "rb") as f:
+            body = f.read()
+        # 前端资源不缓存，避免改了 js/css 但浏览器还跑旧版
+        self._no_store = ext in (".html", ".js", ".css", ".json")
+        return self._send(200, body, MIME.get(ext, "application/octet-stream"))
+
+    def _guard(self):
+        origin = self.headers.get("Origin", "")
+        if origin and origin not in _allowed_origins():
+            self._json(403, {"ok": False, "error": "origin not allowed"})
+            return False
+        if self.headers.get("X-SR-Request") != "1":
+            self._json(403, {"ok": False, "error": "missing X-SR-Request"})
+            return False
+        return True
+
+    def _read_json_body(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None, (400, "invalid Content-Length")
+        if length < 0 or length > 1048576:
+            return None, (413, "payload too large")
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except Exception:
+            body = {}
+        return body, None
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/app/check":
+            if not self._guard():
+                return
+            body, err = self._read_json_body()
+            if err:
+                return self._json(err[0], {"ok": False, "error": err[1]})
+            try:
+                su = _load_self_update()
+                repo = body.get("repo") if isinstance(body, dict) else None
+                return self._json(200, su.check_update(repo=repo))
+            except Exception as e:
+                return self._json(500, {"ok": False, "error": str(e)})
+        if path == "/api/app/update":
+            if not self._guard():
+                return
+            body, err = self._read_json_body()
+            if err:
+                return self._json(err[0], {"ok": False, "error": err[1]})
+            if not APP_LOCK.acquire(blocking=False):
+                return self._json(409, {"ok": False, "busy": True, "error": "应用本体更新正在进行中"})
+            repo = body.get("repo") if isinstance(body, dict) else None
+            threading.Thread(target=_run_app_update_worker, args=(repo,), daemon=True).start()
+            return self._json(202, {"ok": True, "started": True})
+        if path == "/api/app/rollback":
+            if not self._guard():
+                return
+            if not APP_LOCK.acquire(blocking=False):
+                return self._json(409, {"ok": False, "busy": True, "error": "更新进行中，无法回滚"})
+            try:
+                su = _load_self_update()
+                res = su.rollback_app()
+                return self._json(200 if res.get("ok") else 400, res)
+            finally:
+                APP_LOCK.release()
+        if path == "/api/app/restart":
+            if not self._guard():
+                return
+            _schedule_restart()
+            return self._json(200, {"ok": True, "restarting": True})
+        if path == "/api/update/cancel":
+            if not self._guard():
+                return
+            with STATE_LOCK:
+                proc = ACTIVE_PROC[0]
+            if not proc:
+                return self._json(200, {"ok": True, "cancelled": False, "message": "当前没有运行中的更新"})
+            CANCELLED[0] = True
+            _kill_proc_tree(proc)
+            print("[%s] /api/update/cancel triggered" % time.strftime("%H:%M:%S"), flush=True)
+            return self._json(200, {"ok": True, "cancelled": True})
+        if path != "/api/update":
+            return self._json(404, {"ok": False, "error": "unknown api"})
+        if not self._guard():
+            return
+        if not CAN_UPDATE:
+            return self._json(501, {"ok": False, "canUpdate": False,
+                                    "error": "发行版不含构建脚本（scripts/update.py）",
+                                    "output": "当前是发行版：只读浏览。\n需要重建数据请用源码版，或运行源码版里的 update.bat。"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._json(400, {"ok": False, "error": "invalid Content-Length"})
+        if length < 0 or length > 1048576:
+            return self._json(413, {"ok": False, "error": "payload too large"})
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except Exception:
+            body = {}
+        mode = body.get("mode") or "check"
+        no_icons = bool(body.get("noIcons"))
+        with_relics = bool(body.get("withRelics"))
+        if not UPDATE_LOCK.acquire(blocking=False):
+            print("[%s] /api/update busy, mode=%s" % (time.strftime("%H:%M:%S"), mode), flush=True)
+            return self._json(409, {"ok": False, "busy": True,
+                                    "error": "已有更新在运行，请等它结束",
+                                    "output": "已有更新在运行（另一个窗口或请求），请等它结束后再试。"})
+        print("[%s] /api/update mode=%s noIcons=%s withRelics=%s" % (time.strftime("%H:%M:%S"), mode, no_icons, with_relics), flush=True)
+        try:
+            if mode == "check":
+                res = run_update(["--check"], 90, mode="check")
+            elif mode == "trace":
+                res = run_update(["--only-trace"], 120, mode="trace")
+            elif mode == "offline":
+                extra = ["--offline"] + (["--no-icons"] if no_icons else [])
+                res = run_update(extra, 900, mode="offline")
+            else:
+                extra = (["--no-icons"] if no_icons else []) + (["--with-relics"] if with_relics else [])
+                res = run_update(extra, 900, mode="full")
+        except subprocess.TimeoutExpired:
+            res = {"code": 1, "seconds": None, "result": None,
+                   "output": "更新超时，已中止；可重试或改用 --offline。"}
+        finally:
+            UPDATE_LOCK.release()
+        res["ok"] = bool((res.get("result") or {}).get("ok"))
+        return self._json(200, res)
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            pass
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+def start_server(base_port=None):
+    """绑定本机 HTTP 服务；返回 (httpd_or_None, port, already_running)。"""
+    global SERVER_PORT
+    start_p = PORT if base_port is None else int(base_port)
+    for cand in range(start_p, start_p + 10):
+        if _is_our_server(cand):
+            SERVER_PORT = cand
+            return None, cand, True
+        try:
+            httpd = Srv(("127.0.0.1", cand), Handler)
+            SERVER_PORT = cand
+            SERVER_HTTPD[0] = httpd
+            return httpd, cand, False
+        except OSError as e:
+            busy = getattr(e, "errno", None) in (errno.EADDRINUSE, 10048) or "10048" in str(e)
+            if not busy:
+                raise
+    return None, start_p, False
+
+
+def main():
+    _safe_stdout()
+    can_update = CAN_UPDATE
+    if not can_update:
+        print("注意：未找到 scripts/update.py —— 当前按发行版模式运行（只读浏览，页面更新按钮会提示不可用）")
+    httpd, port, already = start_server(PORT)
+    if already:
+        print("已在运行：http://127.0.0.1:%d/ ，直接打开浏览器（本实例退出）" % port)
+        _open_browser(port)
+        return 0
+    if httpd is None:
+        print("端口 %d-%d 都被占用；换端口：python scripts/serve.py 9000" % (PORT, PORT + 9))
+        return 1
+    print("StarRailData 已启动：http://127.0.0.1:%d/" % port, flush=True)
+    print("更新页按钮会调用 scripts/update.py；Ctrl+C 停止" if can_update
+          else "只读模式：需要重建数据请用源码版（含 scripts/update.py）", flush=True)
+    threading.Timer(0.6, _open_browser).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n停止")
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
