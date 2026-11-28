@@ -30,8 +30,9 @@ SKIP_EXT = {".pyc", ".map"}
 # 发行版：成品只读，不带构建脚本与原始快照
 RELEASE = {
     "kind": "release",
-    "dirs": ["web", "starrail_data", "config"],
-    "files": ["LICENSE", "VERSION", "pyproject.toml", "StarRail MagicData.exe",
+    "dirs": ["web", "starrail_data", "config", "_internal"],
+    "files": ["LICENSE", "VERSION", "pyproject.toml",
+              "StarRail MagicData.exe", "StarRail MagicData.exe.config",
               "scripts/_py.bat", "scripts/serve.bat", "scripts/serve.py",
               "scripts/desktop.py", "scripts/self_update.py"],
     "skip": set(),
