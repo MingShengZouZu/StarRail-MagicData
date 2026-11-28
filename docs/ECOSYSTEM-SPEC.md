@@ -120,7 +120,7 @@
 所有使用 `PyInstaller + pywebview` 的独立模块统一遵循：
 1. **打包模式**：优先 `--onedir`（零解压秒开），配合同级 `<exe>.config` 开启 `<loadFromRemoteSources enabled="true"/>`，防止低完整性目录或浏览器下载解压后的 `Zone.Identifier` 触发 `.NET 0x80131515` 异常。
 2. **中文路径兼容**：初始化 `pywebview` 前将 `pythonnet/runtime` 镜像至纯 ASCII 路径（`%LOCALAPPDATA%\StarRailHub\pythonnet_rt`）。
-3. **权限最小化**：仅确有系统级截图/OCR 需求的模块（如 `Calc`）申请 `--uac-admin`；纯数据/展示模块（如 `MagicData`、`Toolbox`）不申请管理员权限，支持静默拉起。
+3. **统一提权策略（`--uac-admin`）**：桌面版打包统一启用 `--uac-admin`，既避免盘根目录新建共享目录与低完整性目录写入被权限拦截，也与需要游戏截图/OCR 权限的 `Calc` 保持一致；由管理员权限的 `StarRail-Toolbox` 拉起各子模块时自动继承权限，全程仅需一次 UAC 确认。
 
 ---
 

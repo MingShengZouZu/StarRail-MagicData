@@ -246,107 +246,119 @@ def _prompt_first_run_data_root(hub_mod) -> str:
         clr.AddReference("System.Drawing")
         import System.Windows.Forms as WinForms  # noqa: PLC0415
         import System.Drawing as Drawing  # noqa: PLC0415
-
-        WinForms.Application.EnableVisualStyles()
-        form = WinForms.Form()
-        form.Text = "StarRailHub 首次启动引导 · 选择共享数据目录"
-        form.Size = Drawing.Size(560, 275)
-        form.StartPosition = WinForms.FormStartPosition.CenterScreen
-        form.FormBorderStyle = WinForms.FormBorderStyle.FixedDialog
-        form.MaximizeBox = False
-        form.MinimizeBox = False
-        form.BackColor = Drawing.Color.FromArgb(18, 22, 34)
-        form.ForeColor = Drawing.Color.FromArgb(236, 240, 250)
-
-        lbl_title = WinForms.Label()
-        lbl_title.Text = "✦ 选择 StarRailHub 共享数据与缓存目录"
-        lbl_title.Font = Drawing.Font("Microsoft YaHei UI", 12.0, Drawing.FontStyle.Bold)
-        lbl_title.ForeColor = Drawing.Color.FromArgb(240, 198, 116)
-        lbl_title.Location = Drawing.Point(24, 20)
-        lbl_title.Size = Drawing.Size(500, 28)
-        form.Controls.Add(lbl_title)
-
-        lbl_desc = WinForms.Label()
-        lbl_desc.Text = (
-            "用于集中存放游戏数据、用户背包存档与界面缓存（建议选择非 C 盘目录）。\n"
-            "之后安装的养成计算器、总工具箱等其他崩铁工具会自动读取此目录，无需重复设置。"
-        )
-        lbl_desc.Font = Drawing.Font("Microsoft YaHei UI", 9.0)
-        lbl_desc.ForeColor = Drawing.Color.FromArgb(165, 176, 198)
-        lbl_desc.Location = Drawing.Point(24, 54)
-        lbl_desc.Size = Drawing.Size(500, 44)
-        form.Controls.Add(lbl_desc)
-
-        txt = WinForms.TextBox()
-        txt.Text = suggested
-        txt.Font = Drawing.Font("Microsoft YaHei UI", 9.5)
-        txt.Location = Drawing.Point(24, 114)
-        txt.Size = Drawing.Size(404, 28)
-        txt.BackColor = Drawing.Color.FromArgb(28, 34, 50)
-        txt.ForeColor = Drawing.Color.FromArgb(240, 244, 255)
-        txt.BorderStyle = WinForms.BorderStyle.FixedSingle
-        form.Controls.Add(txt)
-
-        btn_browse = WinForms.Button()
-        btn_browse.Text = "浏览…"
-        btn_browse.Font = Drawing.Font("Microsoft YaHei UI", 9.0)
-        btn_browse.Location = Drawing.Point(436, 113)
-        btn_browse.Size = Drawing.Size(88, 28)
-        btn_browse.FlatStyle = WinForms.FlatStyle.Flat
-        btn_browse.BackColor = Drawing.Color.FromArgb(40, 48, 70)
-        btn_browse.ForeColor = Drawing.Color.FromArgb(230, 236, 248)
-
-        def _on_browse(sender, args):
-            dlg = WinForms.FolderBrowserDialog()
-            dlg.Description = "选择 StarRailHub 共享数据与缓存目录"
-            dlg.ShowNewFolderButton = True
-            if os.path.isdir(txt.Text.strip()):
-                dlg.SelectedPath = txt.Text.strip()
-            if dlg.ShowDialog() == WinForms.DialogResult.OK and dlg.SelectedPath:
-                txt.Text = dlg.SelectedPath
-
-        btn_browse.Click += _on_browse
-        form.Controls.Add(btn_browse)
-
-        lbl_note = WinForms.Label()
-        lbl_note.Text = "仅在 C 盘保留约 100 字节的门牌号配置 (bootstrap.json)，后续可在「更新」页随时更改。"
-        lbl_note.Font = Drawing.Font("Microsoft YaHei UI", 8.5)
-        lbl_note.ForeColor = Drawing.Color.FromArgb(130, 142, 166)
-        lbl_note.Location = Drawing.Point(24, 152)
-        lbl_note.Size = Drawing.Size(500, 24)
-        form.Controls.Add(lbl_note)
+        from System.Threading import Thread as NetThread, ThreadStart, ApartmentState  # noqa: PLC0415
 
         chosen = [""]
+        err_box = [None]
 
-        btn_ok = WinForms.Button()
-        btn_ok.Text = "确认并启动"
-        btn_ok.Font = Drawing.Font("Microsoft YaHei UI", 9.5, Drawing.FontStyle.Bold)
-        btn_ok.Location = Drawing.Point(392, 188)
-        btn_ok.Size = Drawing.Size(132, 34)
-        btn_ok.FlatStyle = WinForms.FlatStyle.Flat
-        btn_ok.BackColor = Drawing.Color.FromArgb(215, 168, 78)
-        btn_ok.ForeColor = Drawing.Color.FromArgb(20, 24, 34)
-
-        def _on_ok(sender, args):
-            val = txt.Text.strip()
-            if not val:
-                WinForms.MessageBox.Show("请先选择一个有效目录。", "提示")
-                return
+        def _run_sta_dialog():
             try:
-                chosen[0] = hub_mod.save_bootstrap(val)
-                form.DialogResult = WinForms.DialogResult.OK
-                form.Close()
+                WinForms.Application.EnableVisualStyles()
+                form = WinForms.Form()
+                form.Text = "StarRailHub 首次启动引导 · 选择共享数据目录"
+                form.Size = Drawing.Size(560, 275)
+                form.StartPosition = WinForms.FormStartPosition.CenterScreen
+                form.FormBorderStyle = WinForms.FormBorderStyle.FixedDialog
+                form.MaximizeBox = False
+                form.MinimizeBox = False
+                form.BackColor = Drawing.Color.FromArgb(18, 22, 34)
+                form.ForeColor = Drawing.Color.FromArgb(236, 240, 250)
+
+                lbl_title = WinForms.Label()
+                lbl_title.Text = "✦ 选择 StarRailHub 共享数据与缓存目录"
+                lbl_title.Font = Drawing.Font("Microsoft YaHei UI", 12.0, Drawing.FontStyle.Bold)
+                lbl_title.ForeColor = Drawing.Color.FromArgb(240, 198, 116)
+                lbl_title.Location = Drawing.Point(24, 20)
+                lbl_title.Size = Drawing.Size(500, 28)
+                form.Controls.Add(lbl_title)
+
+                lbl_desc = WinForms.Label()
+                lbl_desc.Text = (
+                    "用于集中存放游戏数据、用户背包存档与界面缓存（建议选择非 C 盘目录）。\n"
+                    "之后安装的养成计算器、总工具箱等其他崩铁工具会自动读取此目录，无需重复设置。"
+                )
+                lbl_desc.Font = Drawing.Font("Microsoft YaHei UI", 9.0)
+                lbl_desc.ForeColor = Drawing.Color.FromArgb(165, 176, 198)
+                lbl_desc.Location = Drawing.Point(24, 54)
+                lbl_desc.Size = Drawing.Size(500, 44)
+                form.Controls.Add(lbl_desc)
+
+                txt = WinForms.TextBox()
+                txt.Text = suggested
+                txt.Font = Drawing.Font("Microsoft YaHei UI", 9.5)
+                txt.Location = Drawing.Point(24, 114)
+                txt.Size = Drawing.Size(404, 28)
+                txt.BackColor = Drawing.Color.FromArgb(28, 34, 50)
+                txt.ForeColor = Drawing.Color.FromArgb(240, 244, 255)
+                txt.BorderStyle = WinForms.BorderStyle.FixedSingle
+                form.Controls.Add(txt)
+
+                btn_browse = WinForms.Button()
+                btn_browse.Text = "浏览…"
+                btn_browse.Font = Drawing.Font("Microsoft YaHei UI", 9.0)
+                btn_browse.Location = Drawing.Point(436, 113)
+                btn_browse.Size = Drawing.Size(88, 28)
+                btn_browse.FlatStyle = WinForms.FlatStyle.Flat
+                btn_browse.BackColor = Drawing.Color.FromArgb(40, 48, 70)
+                btn_browse.ForeColor = Drawing.Color.FromArgb(230, 236, 248)
+
+                def _on_browse(sender, args):
+                    dlg = WinForms.FolderBrowserDialog()
+                    dlg.Description = "选择 StarRailHub 共享数据与缓存目录"
+                    dlg.ShowNewFolderButton = True
+                    cur_dir = txt.Text.strip()
+                    if cur_dir and os.path.isdir(cur_dir):
+                        dlg.SelectedPath = cur_dir
+                    if dlg.ShowDialog(form) == WinForms.DialogResult.OK and dlg.SelectedPath:
+                        txt.Text = dlg.SelectedPath
+
+                btn_browse.Click += _on_browse
+                form.Controls.Add(btn_browse)
+
+                lbl_note = WinForms.Label()
+                lbl_note.Text = "仅在 C 盘保留约 100 字节的门牌号配置 (bootstrap.json)，后续可在「更新」页随时更改。"
+                lbl_note.Font = Drawing.Font("Microsoft YaHei UI", 8.5)
+                lbl_note.ForeColor = Drawing.Color.FromArgb(130, 142, 166)
+                lbl_note.Location = Drawing.Point(24, 152)
+                lbl_note.Size = Drawing.Size(500, 24)
+                form.Controls.Add(lbl_note)
+
+                btn_ok = WinForms.Button()
+                btn_ok.Text = "确认并启动"
+                btn_ok.Font = Drawing.Font("Microsoft YaHei UI", 9.5, Drawing.FontStyle.Bold)
+                btn_ok.Location = Drawing.Point(392, 188)
+                btn_ok.Size = Drawing.Size(132, 34)
+                btn_ok.FlatStyle = WinForms.FlatStyle.Flat
+                btn_ok.BackColor = Drawing.Color.FromArgb(215, 168, 78)
+                btn_ok.ForeColor = Drawing.Color.FromArgb(20, 24, 34)
+
+                def _on_ok(sender, args):
+                    val = txt.Text.strip()
+                    if not val:
+                        WinForms.MessageBox.Show(form, "请先选择一个有效目录。", "提示")
+                        return
+                    try:
+                        chosen[0] = hub_mod.save_bootstrap(val)
+                        form.DialogResult = WinForms.DialogResult.OK
+                        form.Close()
+                    except Exception as exc:
+                        WinForms.MessageBox.Show(form, f"无法创建目录：{exc}", "目录不可用")
+
+                btn_ok.Click += _on_ok
+                form.Controls.Add(btn_ok)
+                form.AcceptButton = btn_ok
+
+                form.ShowDialog()
             except Exception as exc:
-                WinForms.MessageBox.Show(f"无法创建目录：{exc}", "目录不可用")
+                err_box[0] = exc
 
-        btn_ok.Click += _on_ok
-        form.Controls.Add(btn_ok)
-        form.AcceptButton = btn_ok
-
-        res = form.ShowDialog()
-        if res == WinForms.DialogResult.OK and chosen[0]:
-            return chosen[0]
-        return ""
+        sta_thread = NetThread(ThreadStart(_run_sta_dialog))
+        sta_thread.SetApartmentState(ApartmentState.STA)
+        sta_thread.Start()
+        sta_thread.Join()
+        if err_box[0] is not None:
+            raise err_box[0]
+        return chosen[0]
     except Exception:
         return hub_mod.save_bootstrap(suggested)
 
