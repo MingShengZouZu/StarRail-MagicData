@@ -154,7 +154,8 @@
       "name": "StarRail MagicData（数据中枢与图鉴）",
       "repo": "MingShengZouZu/StarRail-MagicData",
       "type": "standalone-app",
-      "assetPattern": "StarRailData-*.zip",
+      "assetPattern": "StarRailData-*-release.zip",
+      "patchPattern": "StarRailData-*-app-patch.zip",
       "mirrors": ["https://ghfast.top/", "https://ghproxy.net/", ""]
     },
     {
@@ -165,7 +166,8 @@
       "type": "standalone-app",
       "requires": ["core-data"],
       "optional": ["inventory.scan", "stamina.scan"],
-      "assetPattern": "StarRail-Calc-*.zip",
+      "assetPattern": "StarRail-Calc-*-release.zip",
+      "patchPattern": "StarRail-Calc-*-app-patch.zip",
       "mirrors": ["https://ghfast.top/", "https://ghproxy.net/", ""]
     }
   ]
@@ -175,3 +177,18 @@
 **关键保护规则（Toolbox 必须保留）**：
 - 安装/覆盖/卸载目标目录前，若检测到目录内存在 `.git`（开发态源码仓库），**必须拒绝操作并返回明确提示**，防止误覆盖或误删开发者本地仓库。
 - 所有模块采用独立进程拉起（`subprocess.Popen`），严禁互相嵌入 DOM 或共享同一 WebView2 进程。
+
+---
+
+## 6. 发版资产规范（双包齐发）
+
+生态内所有桌面应用仓库发布正式 GitHub Release（如 `v1.4.0`）时，**必须同时构建并上传两类压缩包**，避免新用户或 `StarRail-Toolbox` 只能下到缺运行时的补丁包：
+
+1. **完整绿色发行包（`*-<ver>-release.zip`）**
+   - 面向**新用户**与 **`StarRail-Toolbox` 首次安装**。
+   - 必须包含完整的 `--onedir` 运行产物（`<App>.exe`、`_internal/`、`<App>.exe.config`）以及开箱即用所需的本地静态资源与初始数据。
+2. **轻量增量补丁包（`*-<ver>-app-patch.zip`）**
+   - 面向**老用户软件内一键升级**（或 Toolbox 增量更新）。
+   - 仅包含源码/前端/脚本等轻量程序本体文件（通常 < 1 MB），覆盖升级时绝不覆盖用户本地数据、存档与已缓存的立绘素材。
+
+> **小补丁例外**：仅当明确发布极小热修且不涉及 EXE/运行时变动时，仍建议尽量同时补齐完整包，以保证 GitHub Release 的 `Latest` 标签下始终可被新用户与 Toolbox 直接安装。
