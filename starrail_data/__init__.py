@@ -22,7 +22,7 @@ import math
 import os
 import re
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __all__ = [
     "load", "meta", "accuracy", "characters", "light_cones", "items", "curves", "relics",
     "character", "light_cone", "find_character", "find_light_cone", "search",

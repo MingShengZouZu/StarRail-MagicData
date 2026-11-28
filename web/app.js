@@ -46,14 +46,16 @@
   /* ---------- 全局渐进动效与平滑尺寸变化工具 ---------- */
   const SRAnim = (() => {
     const reduced = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    function stagger(root, sel, step = 16, maxDelay = 240) {
+    function stagger(root, sel, step = 16, maxDelay = 240, maxItems = 24) {
       if (!root || reduced()) return;
       const els = root.querySelectorAll(sel);
-      els.forEach((el, i) => {
+      const limit = Math.min(els.length, maxItems);
+      for (let i = 0; i < limit; i++) {
+        const el = els[i];
         el.style.setProperty('--sr-d', Math.min(i * step, maxDelay) + 'ms');
         el.classList.remove('sr-stagger-item');
         el.classList.add('sr-stagger-item');
-      });
+      }
     }
     function enter(el) {
       if (!el || reduced()) return;
@@ -174,7 +176,7 @@
         const fb = iconUrl(c.icon);
         return `
         <div class="card r${c.rarity}" data-id="${c.id}">
-          <img class="card-art" src="${art}" alt="${esc(c.name)}" loading="lazy" onerror="if(this.dataset.fb){this.style.visibility='hidden'}else{this.dataset.fb='1';this.src='${fb}'}">
+          <img class="card-art" src="${art}" alt="${esc(c.name)}" loading="lazy" decoding="async" onerror="if(this.dataset.fb){this.style.visibility='hidden'}else{this.dataset.fb='1';this.src='${fb}'}">
           <div class="card-badges">
             <span class="card-ele"><i style="--ec:${esc(ec)}"></i>${esc(c.element)}</span>
             ${c.pathIcon ? `<span class="card-path" title="${esc(c.path)}"><img src="${iconUrl(c.pathIcon)}" alt="${esc(c.path)}"></span>` : ''}
@@ -1443,7 +1445,7 @@
     const fallbackIcon = iconUrl(lc.icon);
     return `<article class="lc-card r${lc.rarity}" data-id="${esc(lc.id)}">
       <div class="lc-art">
-        <img src="${lcArtUrl(lc)}" alt="${esc(lc.name)}" loading="lazy" onerror="if(this.dataset.fb){this.style.visibility='hidden'}else{this.dataset.fb='1';this.src='${fallbackIcon}'}">
+        <img src="${lcArtUrl(lc)}" alt="${esc(lc.name)}" loading="lazy" decoding="async" onerror="if(this.dataset.fb){this.style.visibility='hidden'}else{this.dataset.fb='1';this.src='${fallbackIcon}'}">
         <span class="lc-zoom">大图</span>
       </div>
       <div class="lc-body">
@@ -1458,7 +1460,7 @@
         ${skHtml ? `<div class="lc-skill-desc" title="${esc((sk.desc || '').replace(/#\d+\[[^\]]+\]%?/g, ''))}">${skHtml}</div>`
           : (lc.desc ? `<div class="lc-skill-desc">${esc(lc.desc)}</div>` : '')}
         <div class="lc-foot">
-          <div class="lc-mats">${mats.map(m => `<img src="${iconUrl(m.it.icon)}" alt="" title="${esc(m.it.name)} ×${m.count}" loading="lazy">`).join('')}</div>
+          <div class="lc-mats">${mats.map(m => `<img src="${iconUrl(m.it.icon)}" alt="" title="${esc(m.it.name)} ×${m.count}" loading="lazy" decoding="async">`).join('')}</div>
           <span class="lc-cred">1→80 <b>${fmt(lc.totalCredits || 0)}</b></span>
         </div>
       </div>

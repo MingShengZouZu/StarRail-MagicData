@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "starrail-data"
-version = "1.2.0"
+version = "1.3.0"
 description = "崩坏：星穹铁道 角色/光锥养成材料数据库（离线、无网络依赖）"
 readme = "README.md"
 requires-python = ">=3.9"

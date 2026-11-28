@@ -2818,3 +2818,17 @@ body.no-calc-mod .d-to-calc {
   opacity: .55;
   cursor: not-allowed;
 }
+
+/* ---------- 大列表离屏跳过渲染（提升滚动与切页帧率） ---------- */
+.card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 250px;
+}
+.lc-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 156px;
+}
+.relic-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 172px;
+}

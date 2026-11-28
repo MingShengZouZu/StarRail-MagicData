@@ -548,25 +548,46 @@ def _clear_inventory():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "StarRailData/1.1"
+    server_version = "StarRailData/1.2"
+    protocol_version = "HTTP/1.1"
 
-    def _send(self, code, body, ctype="application/json; charset=utf-8", cors=None):
+    def _send(self, code, body, ctype="application/json; charset=utf-8", cors=None, cache_control=None, etag=None):
         raw = body if isinstance(body, bytes) else body.encode("utf-8")
         no_store = getattr(self, "_no_store", False)
         self._no_store = False
         self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0" if no_store else "no-store")
-        if no_store:
-            self.send_header("Pragma", "no-cache")
+        if code != 304:
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(raw)))
+        if cache_control is not None:
+            self.send_header("Cache-Control", cache_control)
+        else:
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0" if no_store else "no-store")
+            if no_store:
+                self.send_header("Pragma", "no-cache")
+        if etag:
+            self.send_header("ETag", etag)
         if cors:
             self.send_header("Access-Control-Allow-Origin", cors)
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-SR-Request")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header("Vary", "Origin")
         self.end_headers()
-        self.wfile.write(raw)
+        if code != 304 and raw:
+            self.wfile.write(raw)
+
+    def _send_file(self, full):
+        ext = os.path.splitext(full)[1].lower()
+        st = os.stat(full)
+        etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        is_media = ext in (".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico")
+        cc = "public, max-age=604800" if is_media else "no-cache"
+        inm = (self.headers.get("If-None-Match") or "").strip()
+        if inm and (inm == etag or etag in [t.strip() for t in inm.split(",")]):
+            return self._send(304, b"", MIME.get(ext, "application/octet-stream"), cache_control=cc, etag=etag)
+        with open(full, "rb") as f:
+            body = f.read()
+        return self._send(200, body, MIME.get(ext, "application/octet-stream"), cache_control=cc, etag=etag)
 
     def _json(self, code, obj, cors=None):
         self._send(code, json.dumps(obj, ensure_ascii=False), cors=cors)
@@ -610,11 +631,7 @@ class Handler(BaseHTTPRequestHandler):
                 full = mm.resolve_module_asset(rel_parts[0], rel_parts[1], ROOT)
                 if not full:
                     return self._send(404, "module asset not found", "text/plain; charset=utf-8")
-                ext = os.path.splitext(full)[1].lower()
-                with open(full, "rb") as f:
-                    body = f.read()
-                self._no_store = ext in (".html", ".js", ".css", ".json")
-                return self._send(200, body, MIME.get(ext, "application/octet-stream"))
+                return self._send_file(full)
             return self._send(404, "not found", "text/plain; charset=utf-8")
         if path == "/api/update/progress":
             return self._json(200, {"ok": True, **_get_progress()})
@@ -678,12 +695,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, "forbidden", "text/plain; charset=utf-8")
         if not os.path.isfile(full):
             return self._send(404, "not found", "text/plain; charset=utf-8")
-        ext = os.path.splitext(full)[1].lower()
-        with open(full, "rb") as f:
-            body = f.read()
-        # 前端资源不缓存，避免改了 js/css 但浏览器还跑旧版
-        self._no_store = ext in (".html", ".js", ".css", ".json")
-        return self._send(200, body, MIME.get(ext, "application/octet-stream"))
+        return self._send_file(full)
 
     def _guard(self):
         origin = self.headers.get("Origin", "")
