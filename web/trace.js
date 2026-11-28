@@ -636,7 +636,7 @@
             <button type="button" class="back tr-back-btn"><i aria-hidden="true">←</i><span>${esc(bText)}</span></button>
             <div class="traceacts">
               ${modeToggleHtml}
-              <a class="btn small ghost-btn" href="#/calc/c/${cid}">⚡ 按当前等级算材料</a>
+              <a class="btn small ghost-btn d-to-calc" href="#/calc/c/${cid}">⚡ 按当前等级算材料</a>
             </div>
           </div>
           <div class="tr-presets-bar">${presetsHtml}</div>

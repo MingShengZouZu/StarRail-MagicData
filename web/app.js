@@ -19,7 +19,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const q = $('#q'), grid = $('#grid'), detail = $('#detail'), home = $('#home');
   const filters = $('#filters'), empty = $('#empty'), homeCount = $('#home-count'), homeMeta = $('#home-meta'), homeReset = $('#home-reset');
-  const calc = $('#calc');
+  const modulesView = $('#modules'), modulesList = $('#modules-list');
   const lcView = $('#lightcones'), lcGrid = $('#lc-grid'), lcEmpty = $('#lc-empty'), lcq = $('#lcq');
   const lcFilters = $('#lc-filters'), lcCount = $('#lc-count'), lcModal = $('#lc-modal'), lcArtModal = $('#lc-art-modal');
   const relicsView = $('#relics'), relicGrid = $('#relic-grid'), relicFilters = $('#relic-filters'), relicCount = $('#relic-count'), relicEmpty = $('#relic-empty'), rq = $('#rq'), relicModal = $('#relic-modal');
@@ -206,31 +206,261 @@
     if (detailCtrl) detailCtrl.render(c);
   }
 
-  /* ---------- 养成计算器（委托给 web/calc.js） ---------- */
-  function matChip(id, n) {
-    const it = items[id] || { name: id, rarity: 1, sources: [] };
-    const src = (it.sources || [])[0];
-    return `<span class="mchip r${it.rarity}" title="${esc(src ? src.text : '')}">
-      <img src="${iconUrl(it.icon)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
-      <span>${esc(it.name)}</span><b>×${fmt(n)}</b></span>`;
+  /* ---------- 扩展模块宿主（模块中心 / 检测 / 下载 / 独立程序拉起） ---------- */
+  const navCalcLink = $('#nav-calc');
+
+  const IS_LIVE_HTTP = /^https?:$/i.test(location.protocol || '');
+  let allModulesInfo = [];
+  let calcModInfo = null;
+  let calcModChecked = false;
+  let calcModPolling = false;
+
+  function isCalcInstalled() {
+    return !!(calcModInfo && calcModInfo.installed);
   }
 
-  const calcCtrl = (typeof window.SRCalcView !== 'undefined' && window.SRCalcView.create)
-    ? window.SRCalcView.create({ D, chars, cones, items, relics, CURVES, MAXLV, $, fmt, esc, star, iconUrl, matChip })
-    : null;
-
-  function renderCalc() {
-    if (calcCtrl) calcCtrl.render();
+  function updateCalcNavState() {
+    const ready = isCalcInstalled();
+    // 未安装时：顶栏不显眼展示「养成计算器」，卡片/详情里的加入计算器按钮同步隐藏；统一在「模块」中心提示与下载
+    if (navCalcLink) {
+      navCalcLink.hidden = !ready;
+      navCalcLink.title = ready ? '打开独立养成计算器程序（StarRail-Calc）' : '';
+    }
+    document.body.classList.toggle('no-calc-mod', !ready);
   }
 
-  function renderDatalists() {
-    $('#char-list').innerHTML = chars.map(c => `<option value="${esc(c.name)}">${star(c.rarity)} ${esc(c.path)}</option>`).join('');
-    $('#cone-list').innerHTML = cones.map(c => `<option value="${esc(c.name)}">${star(c.rarity)}</option>`).join('');
+  function openCalcStandalone(params) {
+    if (IS_LIVE_HTTP && typeof fetch === 'function') {
+      const payload = {};
+      if (params && params.char) payload.char = String(params.char);
+      if (params && params.lc) payload.lc = String(params.lc);
+      if (params && params.relic) payload.relic = String(params.relic);
+      fetch('/api/modules/calc/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
+        body: JSON.stringify(payload),
+      }).then(r => r.json()).then(d => {
+        if (!d || !d.ok) {
+          alert('启动独立养成计算器失败：' + ((d && d.error) || '请先在「模块」中心安装或更新 StarRail-Calc'));
+        }
+      }).catch(e => {
+        alert('无法连接本机服务启动 StarRail-Calc：' + (e && e.message || e));
+      });
+      return true;
+    }
+    return false;
   }
 
-  function prefillCalc(cid) {
-    if (calcCtrl) calcCtrl.prefillChar(cid);
+  async function detectCalcModule(force) {
+    if (calcModChecked && !force && calcModInfo) return calcModInfo;
+    if (typeof fetch !== 'function' || !IS_LIVE_HTTP) {
+      calcModChecked = true;
+      if (!calcModInfo) {
+        calcModInfo = {
+          id: 'calc', name: '养成计算器', installed: false, version: '',
+          repo: 'MingShengZouZu/StarRail-Calc',
+          description: '独立养成规划桌面程序：可单独启动，共享本机数据底库，支持从图鉴传送角色/光锥/遗器与 StarRailOCR 背包体力实时联动。',
+          dependenciesReady: true, dependencies: [{ id: 'core-data', ready: true }],
+        };
+        allModulesInfo = [calcModInfo];
+      }
+      updateCalcNavState();
+      return calcModInfo;
+    }
+    try {
+      const r = await fetch('/api/modules', { cache: 'no-store' });
+      if (r.ok) {
+        const data = await r.json();
+        if (data && Array.isArray(data.modules)) {
+          allModulesInfo = data.modules;
+          const found = data.modules.find(m => m.id === 'calc');
+          if (found) calcModInfo = found;
+        }
+      }
+    } catch (e) { /* ignore */ }
+    calcModChecked = true;
+    updateCalcNavState();
+    return calcModInfo;
   }
+
+  function renderModuleCardHtml(info, progress) {
+    const prog = progress || info.progress || {};
+    const running = !!prog.running;
+    const installed = !!info.installed;
+    const pct = (prog.dlTotal > 0) ? Math.min(100, Math.round((prog.dlDone / prog.dlTotal) * 100)) : (running ? 35 : 0);
+    const depsHtml = (info.dependencies || [{ id: 'core-data', ready: true }]).map(d =>
+      `<span class="mod-dep ${d.ready ? 'ok' : 'miss'}">${d.ready ? '✓' : '✕'} ${esc(d.id)}${d.ready ? ' 已就绪' : ' 缺失'}</span>`
+    ).join('');
+    const repoUrl = info.repo ? `https://github.com/${info.repo}` : '';
+    const statusPill = installed
+      ? `<span class="mod-status-pill on">已安装${info.version && info.version !== 'local' ? ' v' + esc(info.version) : ''}</span>`
+      : `<span class="mod-status-pill">未安装</span>`;
+    const actsHtml = installed
+      ? `<button type="button" class="btn-primary" data-mod-open="${esc(info.id)}">打开独立工作台 ↗</button>
+         <button type="button" class="chip" data-mod-install="${esc(info.id)}" ${(!IS_LIVE_HTTP || running) ? 'disabled' : ''}>重新下载 / 更新</button>
+         <button type="button" class="chip" data-mod-uninstall="${esc(info.id)}" ${(!IS_LIVE_HTTP || running) ? 'disabled' : ''}>卸载模块</button>`
+      : `<button type="button" class="btn-primary" id="mod-install-btn" data-mod-install="${esc(info.id)}" ${(!IS_LIVE_HTTP || running) ? 'disabled' : ''}>
+           ${running ? '正在下载安装…' : `下载并安装 ${esc(info.name || info.id)}`}
+         </button>
+         <button type="button" class="chip" id="mod-import-btn" data-mod-import="${esc(info.id)}" ${(!IS_LIVE_HTTP || running) ? 'disabled' : ''}>导入本地模块包 (.zip)</button>
+         <input type="file" id="mod-import-file" data-mod-file="${esc(info.id)}" accept=".zip,application/zip" hidden>
+         <button type="button" class="chip" id="mod-redetect-btn" data-mod-redetect="1" ${running ? 'disabled' : ''}>重新检测</button>`;
+
+    return `
+      <div class="mod-card">
+        <div class="mod-card-head">
+          <div class="mod-icon">✦</div>
+          <div>
+            <div class="mod-title-row">
+              <h2>${esc(info.name || info.id)}</h2>
+              ${statusPill}
+            </div>
+            <p class="mod-desc">${esc(info.description || '')}</p>
+          </div>
+        </div>
+
+        <div class="mod-meta-grid">
+          <div><span class="k">独立仓库</span><span class="v">${repoUrl ? `<a href="${esc(repoUrl)}" target="_blank" rel="noopener">${esc(info.repo)}</a>` : '—'}</span></div>
+          <div><span class="k">打开方式</span><span class="v">独立桌面程序（可单独运行，共享本机数据底库）</span></div>
+          <div><span class="k">依赖检测</span><span class="v mod-deps">${depsHtml}</span></div>
+          <div><span class="k">安装目录</span><span class="v"><code>../${esc(info.dirName || info.id)}/</code>（与主程序平级，兼容共享目录）</span></div>
+        </div>
+
+        ${running || prog.error ? `
+          <div class="mod-prog-box ${prog.error ? 'is-err' : ''}">
+            <div class="mod-prog-lbl">${esc(prog.stageLabel || (prog.error ? ('安装失败：' + prog.error) : '正在下载安装…'))}</div>
+            ${running ? `<div class="mod-prog-bar"><i style="width:${pct}%"></i></div>` : ''}
+          </div>` : ''}
+
+        <div class="mod-acts">${actsHtml}</div>
+        ${!IS_LIVE_HTTP ? '<p class="hint">当前为纯静态预览模式，请通过本机服务（StarRail MagicData.exe 或 scripts/serve.py）启动以启用下载安装。</p>' : ''}
+      </div>`;
+  }
+
+  function bindModuleCardEvents(scope) {
+    if (!scope) return;
+    scope.querySelectorAll('[data-mod-open]').forEach(btn => {
+      btn.onclick = () => {
+        openCalcStandalone(null);
+      };
+    });
+    scope.querySelectorAll('[data-mod-install]').forEach(btn => {
+      btn.onclick = () => startCalcModuleInstall();
+    });
+    scope.querySelectorAll('[data-mod-import]').forEach(btn => {
+      const id = btn.dataset.modImport;
+      const fileInp = scope.querySelector(`[data-mod-file="${id}"]`);
+      if (!fileInp) return;
+      btn.onclick = () => fileInp.click();
+      fileInp.onchange = async () => {
+        const f = fileInp.files && fileInp.files[0];
+        if (!f) return;
+        fileInp.value = '';
+        updateModuleViews({ running: true, stageLabel: `正在导入 ${f.name}…`, dlDone: 50, dlTotal: 100 });
+        try {
+          const r = await fetch(`/api/modules/${id}/import`, {
+            method: 'POST',
+            headers: { 'X-SR-Request': '1', 'Content-Type': 'application/zip' },
+            body: f,
+          });
+          const data = await r.json();
+          if (!r.ok || !data.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+          await onCalcInstalled();
+        } catch (e) {
+          updateModuleViews({ running: false, error: e.message || String(e), stageLabel: '导入失败：' + (e.message || e) });
+        }
+      };
+    });
+    scope.querySelectorAll('[data-mod-uninstall]').forEach(btn => {
+      btn.onclick = () => uninstallCalcModule();
+    });
+    scope.querySelectorAll('[data-mod-redetect]').forEach(btn => {
+      btn.onclick = async () => {
+        await detectCalcModule(true);
+        if (modulesView && !modulesView.hidden) renderModulesCenter();
+      };
+    });
+  }
+
+  function updateModuleViews(progress) {
+    if (modulesView && !modulesView.hidden) renderModulesCenter(progress);
+  }
+
+  function renderModulesCenter(progress) {
+    if (!modulesList) return;
+    const list = allModulesInfo.length ? allModulesInfo : [{
+      id: 'calc', name: '养成计算器', installed: isCalcInstalled(), version: (calcModInfo && calcModInfo.version) || '',
+      repo: 'MingShengZouZu/StarRail-Calc',
+      description: '独立养成规划桌面程序：可单独启动，共享本机数据底库，支持从图鉴传送角色/光锥/遗器与 StarRailOCR 背包体力实时联动。',
+      dependencies: [{ id: 'core-data', ready: true }], dependenciesReady: true,
+    }];
+    modulesList.innerHTML = list.map(m => renderModuleCardHtml(m, m.id === 'calc' ? progress : null)).join('');
+    bindModuleCardEvents(modulesList);
+  }
+
+  async function onCalcInstalled() {
+    await detectCalcModule(true);
+    updateCalcNavState();
+    if (modulesView && !modulesView.hidden) {
+      renderModulesCenter();
+    }
+  }
+
+  async function startCalcModuleInstall() {
+    updateModuleViews({ running: true, stageLabel: '正在向本机服务发起安装请求…', dlDone: 0, dlTotal: 0 });
+    try {
+      const r = await fetch('/api/modules/calc/install', {
+        method: 'POST',
+        headers: { 'X-SR-Request': '1' },
+      });
+      const data = await r.json();
+      if (!r.ok && r.status !== 409) throw new Error((data && data.error) || ('HTTP ' + r.status));
+      pollCalcInstallProgress();
+    } catch (e) {
+      updateModuleViews({ running: false, error: e.message || String(e), stageLabel: '触发安装失败：' + (e.message || e) });
+    }
+  }
+
+  async function pollCalcInstallProgress() {
+    if (calcModPolling) return;
+    calcModPolling = true;
+    try {
+      for (let i = 0; i < 180; i++) {
+        await new Promise(r => setTimeout(r, 500));
+        const r = await fetch('/api/modules/calc/progress', { cache: 'no-store' });
+        if (!r.ok) continue;
+        const p = await r.json();
+        if (p.running) {
+          updateModuleViews(p);
+          continue;
+        }
+        if (p.stage === 'done' && p.result && p.result.ok) {
+          await onCalcInstalled();
+          return;
+        }
+        updateModuleViews({ running: false, error: p.error || '安装未完成', stageLabel: p.stageLabel || ('安装失败：' + (p.error || '未知错误')) });
+        return;
+      }
+    } finally {
+      calcModPolling = false;
+    }
+  }
+
+  async function uninstallCalcModule() {
+    if (!confirm('确认卸载「养成计算器 (StarRail-Calc)」模块？卸载后可随时在模块中心重新下载安装，本地背包数据不受影响。')) return;
+    try {
+      const r = await fetch('/api/modules/calc/uninstall', { method: 'POST', headers: { 'X-SR-Request': '1' } });
+      const data = await r.json();
+      if (!r.ok || !data.ok) throw new Error((data && data.error) || '卸载失败');
+      await detectCalcModule(true);
+      updateCalcNavState();
+      if (modulesView && !modulesView.hidden) renderModulesCenter();
+    } catch (e) {
+      alert('卸载失败：' + (e.message || e));
+    }
+  }
+
+  detectCalcModule(false);
 
   /* ---------- 更新页 ---------- */
   function renderUpdate() {
@@ -1069,9 +1299,9 @@
     if (cls) cls.onclick = closeRelicModal;
     const toCalc = relicModal.querySelector('.relic-to-calc');
     if (toCalc) toCalc.onclick = () => {
-      if (calcCtrl) calcCtrl.prefillRelic(r.id);
       closeRelicModal();
-      location.hash = '#/calc';
+      if (isCalcInstalled() && openCalcStandalone({ relic: r.id })) return;
+      location.hash = '#/modules';
     };
     relicModal.querySelectorAll('a.relic-char-pill').forEach(a => {
       a.addEventListener('click', closeRelicModal);
@@ -1329,10 +1559,10 @@
     if (artBtn) artBtn.onclick = () => openLcArtModal(lc);
     const toCalc = lcModal.querySelector('.lc-to-calc');
     if (toCalc) toCalc.onclick = () => {
-      if (calcCtrl) calcCtrl.prefillLightCone(lc.id);
       closeLcArtModal();
       closeLcModal();
-      location.hash = '#/calc';
+      if (isCalcInstalled() && openCalcStandalone({ lc: lc.id })) return;
+      location.hash = '#/modules';
     };
     lcModal.querySelectorAll('.lc-rank-btn').forEach(b => {
       b.onclick = () => openLcModal(lc, Number(b.dataset.rank) || 0);
@@ -1396,6 +1626,7 @@
     relics: '遗器图鉴',
     lightcones: '光锥图鉴',
     calc: '养成计算器',
+    modules: '模块中心',
     update: '数据更新',
   };
 
@@ -1425,7 +1656,7 @@
   }
 
   function syncPageBackBar(view) {
-    const map = { relics: relicsView, lightcones: lcView, calc, update: upd };
+    const map = { relics: relicsView, lightcones: lcView, update: upd };
     Object.values(map).forEach(sec => {
       if (!sec) return;
       const bar = sec.querySelector('.page-back-bar');
@@ -1452,15 +1683,15 @@
   function showView(view) {
     home.hidden = view !== 'home';
     detail.hidden = view !== 'detail';
-    calc.hidden = view !== 'calc';
+    if (modulesView) modulesView.hidden = view !== 'modules';
     if (upd) upd.hidden = view !== 'update';
     if (lcView) lcView.hidden = view !== 'lightcones';
     if (relicsView) relicsView.hidden = view !== 'relics';
     if (traceView) traceView.hidden = view !== 'trace';
-    const navMap = { home: 'home', lightcones: 'lightcones', calc: 'calc', update: 'update', relic: 'relics', relics: 'relics', detail: 'home', trace: 'home' };
+    const navMap = { home: 'home', lightcones: 'lightcones', modules: 'modules', update: 'update', relic: 'relics', relics: 'relics', detail: 'home', trace: 'home' };
     navlinks.forEach(a => a.classList.toggle('on', a.dataset.view === navMap[view]));
     syncPageBackBar(view);
-    const activeSec = { home, detail, calc, update: upd, lightcones: lcView, relics: relicsView, trace: traceView }[view];
+    const activeSec = { home, detail, modules: modulesView, update: upd, lightcones: lcView, relics: relicsView, trace: traceView }[view];
     if (activeSec) SRAnim.enter(activeSec);
   }
 
@@ -1506,6 +1737,9 @@
   navlinks.forEach(a => {
     a.addEventListener('click', (e) => {
       e.preventDefault();
+      if (a.dataset.view === 'calc' && isCalcInstalled() && openCalcStandalone(null)) {
+        return;
+      }
       navStack = [];
       navResetPending = true;
       const href = a.getAttribute('href') || '';
@@ -1522,6 +1756,12 @@
   });
 
   function route() {
+    if (location.hash === '#/modules') {
+      recordNav({ key: 'modules', view: 'modules', hash: '#/modules', label: VIEW_LABEL.modules });
+      showView('modules');
+      detectCalcModule(true).then(() => renderModulesCenter());
+      return;
+    }
     if (location.hash === '#/lightcones') {
       recordNav({ key: 'lightcones', view: 'lightcones', hash: '#/lightcones', label: VIEW_LABEL.lightcones });
       showView('lightcones');
@@ -1550,13 +1790,17 @@
     }
     const mc = location.hash.match(/^#\/calc(?:\/c\/(\d+))?$/);
     if (mc) {
-      recordNav({ key: 'calc', view: 'calc', hash: '#/calc', label: VIEW_LABEL.calc });
-      showView('calc');
-      if (mc[1]) {
-        prefillCalc(mc[1]);
-        try { history.replaceState(null, '', '#/calc'); } catch (e) { /* ignore */ }
+      if (isCalcInstalled() && openCalcStandalone(mc[1] ? { char: mc[1] } : null)) {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+        if (home.hidden && detail.hidden && (!lcView || lcView.hidden) && (!relicsView || relicsView.hidden) && (!modulesView || modulesView.hidden)) {
+          showView('home');
+          renderGrid();
+        }
+        return;
       }
-      renderCalc();
+      recordNav({ key: 'modules', view: 'modules', hash: '#/modules', label: VIEW_LABEL.modules });
+      showView('modules');
+      detectCalcModule(true).then(() => renderModulesCenter());
       return;
     }
     const m = location.hash.match(/^#\/c\/(\d+)$/);
@@ -1712,7 +1956,6 @@
   })();
 
   /* ---------- 启动 ---------- */
-  renderDatalists();
   renderFilters();
   route();
   $('#meta').textContent = `共 ${chars.length} 名角色 · ${cones.length} 个光锥 · ${Object.keys(items).length} 种材料 · ${relics.length} 套遗器 · 图标已本地打包 · 数据更新于 ${D.meta.generatedAt} · 来源 `;

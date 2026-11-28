@@ -5,7 +5,7 @@
 特性：
   1. 不依赖外部浏览器，以独立原生窗口运行，关闭窗口自动停止后台本地服务；
   2. 内嵌 scripts/serve.py 本地 HTTP 服务，页面内双轨更新中心 100% 可用；
-  3. 持久化 WebView2 配置目录（data/webview_profile/），养成计算器 localStorage 跨重启保留；
+  3. 持久化 WebView2 配置目录（data/webview_profile/），界面偏好与筛选状态跨重启保留；
   4. 单实例保护：重复启动时自动前置已有窗口，不重复占用端口；
   5. 若本机未安装 pywebview，自动回退到默认浏览器模式。
 
@@ -34,6 +34,7 @@ if os.path.isdir(SCRIPTS_DIR) and SCRIPTS_DIR not in sys.path:
 
 import serve  # noqa: E402
 import self_update as _self_update_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
+import modules_mgr as _modules_mgr_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
 
 WINDOW_TITLE = "StarRail MagicData · 星穹智库"
 DEFAULT_WIDTH = 1320
@@ -43,13 +44,40 @@ BG_COLOR = "#0b0f1a"
 PROFILE_DIR = os.path.join(ROOT, "data", "webview_profile")
 
 
-def _focus_existing_window() -> bool:
+def _get_work_area():
+    """获取屏幕可用工作区 (left, top, right, bottom)，用于窗口精确居中。"""
+    if os.name == "nt":
+        try:
+            class RECT(ctypes.Structure):
+                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                            ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+            rect = RECT()
+            SPI_GETWORKAREA = 0x0030
+            if ctypes.windll.user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+                return rect.left, rect.top, rect.right, rect.bottom
+        except Exception:
+            pass
+    return 0, 0, 1920, 1040
+
+
+def _center_pos(width: int, height: int, offset_x: int = 0, offset_y: int = 0):
+    left, top, right, bottom = _get_work_area()
+    avail_w = max(width, right - left)
+    avail_h = max(height, bottom - top)
+    x = left + (avail_w - width) // 2 + offset_x
+    y = top + (avail_h - height) // 2 + offset_y
+    x = max(left, min(x, right - width))
+    y = max(top, min(y, bottom - height))
+    return int(x), int(y)
+
+
+def _focus_existing_window(title: str = WINDOW_TITLE) -> bool:
     """Windows 下查找并前置已有桌面窗口；找到返回 True。"""
     if os.name != "nt":
         return False
     try:
         user32 = ctypes.windll.user32
-        hwnd = user32.FindWindowW(None, WINDOW_TITLE)
+        hwnd = user32.FindWindowW(None, title)
         if not hwnd:
             return False
         SW_RESTORE = 9
@@ -152,7 +180,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     # 单实例前置（非 smoke-test 模式）
-    if not args.smoke_test and _focus_existing_window():
+    if not args.smoke_test and _focus_existing_window(WINDOW_TITLE):
         return 0
 
     try:
@@ -259,10 +287,13 @@ def main(argv=None) -> int:
     serve.RESTART_HOOK[0] = _restart_desktop
 
     api = DesktopAPI()
+    wx, wy = _center_pos(DEFAULT_WIDTH, DEFAULT_HEIGHT)
     window = webview.create_window(
         WINDOW_TITLE,
         url=url,
         js_api=api,
+        x=wx,
+        y=wy,
         width=DEFAULT_WIDTH,
         height=DEFAULT_HEIGHT,
         min_size=MIN_SIZE,

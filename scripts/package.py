@@ -33,7 +33,7 @@ RELEASE = {
     "dirs": ["web", "starrail_data", "config"],
     "files": ["LICENSE", "VERSION", "pyproject.toml", "StarRail MagicData.exe",
               "scripts/_py.bat", "scripts/serve.bat", "scripts/serve.py",
-              "scripts/desktop.py", "scripts/self_update.py"],
+              "scripts/desktop.py", "scripts/self_update.py", "scripts/modules_mgr.py"],
     "skip": set(),
 }
 # 源码版：能重跑构建、能跑测试，不含构建产物
@@ -42,7 +42,7 @@ SRC = {
     "dirs": ["scripts", "tests", "data/raw", "starrail_data", "config"],
     "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
               "data/trace-layout.json", "web/assets/bg/starfield.png", "web/assets/app.ico",
-              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/calc.js", "web/style.css", "web/srdata.js"],
+              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css", "web/srdata.js"],
     "skip": {"starrail_data/data"},
 }
 # 轻量本体补丁包（仅程序代码 ~200 KB，供 GitHub Release 软件内秒级更新）
@@ -50,8 +50,8 @@ APP_PATCH = {
     "kind": "app-patch",
     "dirs": ["scripts", "starrail_data"],
     "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
-              "data/trace-layout.json",
-              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/calc.js", "web/style.css", "web/srdata.js"],
+              "config/modules.json", "data/trace-layout.json",
+              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css", "web/srdata.js"],
     "skip": {"starrail_data/data"},
 }
 SPECS = {"release": RELEASE, "src": SRC, "app-patch": APP_PATCH}

@@ -30,7 +30,6 @@ if (fs.existsSync(updateLogPath)) {
 window.eval(fs.readFileSync(path.join(WEB, 'srdata.js'), 'utf8'));
 window.eval(fs.readFileSync(path.join(WEB, 'trace.js'), 'utf8'));
 window.eval(fs.readFileSync(path.join(WEB, 'detail.js'), 'utf8'));
-window.eval(fs.readFileSync(path.join(WEB, 'calc.js'), 'utf8'));
 window.eval(fs.readFileSync(path.join(WEB, 'app.js'), 'utf8'));
 
 const doc = window.document;
@@ -163,20 +162,8 @@ check('套装跳转遗器页', !rv.hidden && doc.querySelector('#rq').value === 
 check('套装跳转命中卡片', rv.querySelectorAll('.relic-card').length === 1 && rv.textContent.includes(setChip.dataset.set), String(rv.querySelectorAll('.relic-card').length));
 doc.querySelector('#rq').value = ''; doc.querySelector('#rq').dispatchEvent(new window.Event('input'));
 
-// ---------------- 养成计算器 ----------------
+// ---------------- 经验曲线与 srdata.js 数据 SDK ----------------
 const D = window.SR_DATA;
-const calc = doc.querySelector('#calc');
-const setCalc = (cid, lid, from, to) => {
-  window.location.hash = '#/calc' + (cid ? '/c/' + cid : '');
-  window.dispatchEvent(new window.Event('hashchange'));
-  doc.querySelector('#calc-char').value = cid ? D.characters.find(x => x.id === cid).name : '';
-  doc.querySelector('#calc-cone').value = lid || '';
-  doc.querySelector('#calc-from').value = String(from);
-  doc.querySelector('#calc-to').value = String(to);
-  doc.querySelector('#calc-to').dispatchEvent(new window.Event('change'));
-};
-
-// 曲线锚点
 const cum = D.curves.character.cum;
 check('角色曲线 1→80=5,800,000', cum[80] === 5800000, `cum80=${cum[80]}`);
 check('角色曲线 70→80=2,763,000', cum[80] - cum[70] === 2763000, `${cum[80] - cum[70]}`);
@@ -185,54 +172,6 @@ check('光锥曲线 1→80=995,700', lcum[80] === 995700, `cum80=${lcum[80]}`);
 check('光锥曲线 70→80=413,010', lcum[80] - lcum[70] === 413010, `${lcum[80] - lcum[70]}`);
 check('曲线单调不减', cum.every((v, i) => i === 0 || v >= cum[i - 1]) && lcum.every((v, i) => i === 0 || v >= lcum[i - 1]));
 
-// 路由
-setCalc('1308', '', 1, 80);
-check('计算器视图显示', !calc.hidden && home.hidden && detail.hidden);
-check('导航高亮切换', doc.querySelector('.navlink.on').dataset.view === 'calc');
-
-// 角色 1→80
-let out = calc.textContent;
-check('计算器 角色经验', out.includes('5,800,000'));
-check('计算器 角色升级信用点', out.includes('580,000'));
-check('计算器 角色晋阶信用点', out.includes('308,000'));
-check('计算器 角色段信用点合计', out.includes('888,000'));
-check('计算器 经验书×290', out.includes('×290'));
-check('计算器 六个晋阶节点', calc.querySelectorAll('#calc-out .stage').length === 6,
-  `stages=${calc.querySelectorAll('#calc-out .stage').length}`);
-check('计算器 晋阶材料图标', calc.querySelectorAll('#calc-out .mchip img').length > 0);
-check('计算器 晋阶材料有名称（非 [object Object]）', calc.textContent.includes('蓄梦元件') && !calc.textContent.includes('[object Object]'));
-
-// 角色 70→80：不跨晋阶
-setCalc('1308', '', 70, 80);
-out = calc.textContent;
-check('70→80 经验', out.includes('2,763,000'));
-check('70→80 只跨 70 级一次晋阶', calc.querySelectorAll('#calc-out .stage').length === 1,
-  `stages=${calc.querySelectorAll('#calc-out .stage').length}`);
-setCalc('1308', '', 71, 80);
-check('71→80 无晋阶材料', calc.textContent.includes('不跨晋阶节点'));
-
-// 跨单个节点：19→21 只触发 20 级晋阶
-setCalc('1308', '', 19, 21);
-check('19→21 单节点晋阶', calc.querySelectorAll('#calc-out .stage').length === 1,
-  `stages=${calc.querySelectorAll('#calc-out .stage').length}`);
-
-// 角色 + 光锥同时（锋镝为 3★ 光锥）
-setCalc('1308', '锋镝', 1, 80);
-out = calc.textContent;
-check('计算器 3★ 光锥经验', out.includes('398,280'));
-check('计算器 3★ 光锥信用点', out.includes('199,140'));
-check('计算器 合计信用点', out.includes('1,318,140'), out.match(/总信用点[^\d]*([\d,]+)/)?.[1] || '');
-check('计算器 两部分都显示', out.includes('角色：黄泉') && out.includes('光锥：锋镝'));
-
-// 非法区间（起始 > 目标）
-setCalc('1308', '', 80, 50);
-check('区间非法提示', calc.querySelector('#calc-warn').textContent.includes('目标等级'));
-// 起始 = 目标：允许，提示已在该等级
-setCalc('1308', '', 80, 80);
-check('满级提示不再消耗材料', calc.querySelector('#calc-warn').textContent.includes('已在该等级'));
-
-
-// ---------------- srdata.js 数据 SDK ----------------
 const SR = window.SRData;
 check('SRData 已挂载', !!SR);
 check('SRData 角色数', SR.characters.length === 94, `${SR.characters.length}`);
@@ -244,14 +183,14 @@ check('SRData.calc 晋阶信用点', r.character.ascCredits === 308000, `${r.cha
 check('SRData.calc 合计信用点', r.totalCredits === 1318140, `${r.totalCredits}`);
 check('SRData.materials 4★ 光锥经验 663,800', SR.materials('lightcone', '一场术后对话', 1, 80).exp === 663800);
 check('SRData.materials 5★ 光锥经验 995,700', SR.materials('lightcone', '银河铁道之夜', 1, 80).exp === 995700);
-setCalc('1308', '锋镝', 1, 80);
-check('SRData 与界面数值一致', calc.textContent.includes('1,318,140'));
 check('SRData.materials 19→21 单阶', SR.materials('character', '黄泉', 19, 21).stages.length === 1);
 check('SRData.materials 70→80 已突破跳过晋阶', SR.materials('character', '黄泉', 70, 80, { ascended: true }).stages.length === 0);
 check('SRData 经验书折算 290 本', SR.materials('character', '黄泉', 1, 80).books[0].count === 290);
 check('SRData 秘境清单非空', SR.routes('黄泉').length > 0);
 check('SRData 搜索', SR.search('黄').characters.length > 0);
 check('SRData 材料带来源', r.character.mats.every(m => m.sources.length > 0));
+const relExp = SR.relicExp(0, 15, 6);
+check('SRData.relicExp 6件+0→+15 精确为 456,000 经验', relExp.exp === 456000 && relExp.crystals === 456 && relExp.credits === 456000);
 
 // ---------------- 图标本地化 ----------------
 const fsx = require('fs');
@@ -264,66 +203,6 @@ if (hasLocalIcons || !process.env.CI) {
   check('图标文件已落盘', localOk, sample.join(' '));
 }
 check('页面图片用本地路径', !doc.querySelector('#grid .card img').getAttribute('src').startsWith('http'));
-
-// ---------------- 刷取计划 ----------------
-setCalc('1308', '行于流逝的岸', 1, 80);
-const planEl = doc.querySelector('.plan');
-check('计划面板出现', !!planEl);
-check('计划表行数 ≥ 6', doc.querySelectorAll('.plan-table tbody tr').length >= 6,
-  String(doc.querySelectorAll('.plan-table tbody tr').length));
-const planTxt = planEl ? planEl.textContent : '';
-check('计划含经验/信用点/行迹', planTxt.includes('回忆之蕾') && planTxt.includes('藏珍之蕾') && planTxt.includes('拟造花萼'));
-check('计划含周本', planTxt.includes('历战余响'));
-check('计划含命运的足迹独立提示', planTxt.includes('命运的足迹') && planTxt.includes('不耗开拓力'));
-check('周本行不再混入命运的足迹', (() => {
-  const echoRow = doc.querySelector('.plan-table tbody tr[data-kind="echo"]');
-  return echoRow && echoRow.querySelector('.need').textContent.trim() === '12';
-})());
-const staminaOf = () => {
-  const t = doc.querySelector('.plan-total');
-  const m = t ? t.textContent.match(/开拓力\s*([\d,]+)/) : null;
-  return m ? Number(m[1].replace(/,/g, '')) : NaN;
-};
-const staminaFull = staminaOf();
-check('计划体力与 SDK 一致（7610）', staminaFull === 7610, String(staminaFull));
-// 小数花萼行点击「标记已齐」应直接已齐
-const traceRow = doc.querySelector('.plan-table tbody tr[data-kind="calyx-trace"]');
-traceRow.querySelector('.plan-fill').click();
-check('行迹花萼小数行一键标记已齐生效', traceRow.classList.contains('is-done') && traceRow.querySelector('.lack').textContent.includes('已齐'));
-traceRow.querySelector('.plan-fill').click();
-check('行迹花萼再次点击恢复清零', !traceRow.classList.contains('is-done'));
-const expRow = doc.querySelector('.plan-table tbody tr[data-kind="calyx-exp"]');
-const expNum = expRow.querySelector('.onum');
-expNum.value = '4060000';
-expNum.dispatchEvent(new window.Event('input'));
-const staminaOwned = staminaOf();
-check('填已有后体力下降', staminaOwned < staminaFull, `${staminaFull} → ${staminaOwned}`);
-check('已有写入 localStorage', Number(JSON.parse(window.localStorage.getItem('sr.planOwned'))[expRow.dataset.key]) === 4060000);
-check('滑块与输入框同步', expRow.querySelector('.orng').value === '4060000');
-check('缺少/次数即时更新', expRow.querySelector('.lack').textContent === '1,740,000', expRow.querySelector('.lack').textContent);
-doc.querySelector('#plan-clear').click();
-check('清空后体力恢复', staminaOf() === staminaFull, String(staminaOf()));
-const rateInput = doc.querySelector('[data-rate="calyx.trace.purple"]');
-rateInput.value = '0.2';
-rateInput.dispatchEvent(new window.Event('change'));
-check('掉落参数写入 localStorage', JSON.parse(window.localStorage.getItem('sr.rates')).calyx.trace.purple === 0.2);
-window.localStorage.removeItem('sr.rates');
-window.localStorage.removeItem('sr.planOwned');
-setCalc('1308', '行于流逝的岸', 1, 80);
-check('计划合计次数为正整数', /\d/.test(doc.querySelector('.plan-total').textContent));
-// 70→80 已突破开关 + 只选光锥的刷取路线联动
-setCalc('1308', '', 70, 80);
-const ascCb = doc.querySelector('#calc-char-asc');
-check('70→80 显示已突破勾选框', !!ascCb);
-if (ascCb) {
-  ascCb.checked = true;
-  ascCb.dispatchEvent(new window.Event('change'));
-  check('勾选已突破后跳过 70 级晋阶', doc.querySelector('[data-tab-panel="mats"]').textContent.includes('不跨晋阶节点'));
-  ascCb.checked = false;
-  ascCb.dispatchEvent(new window.Event('change'));
-}
-setCalc('', '行于流逝的岸', 1, 80);
-check('仅选光锥时刷取路线显示拟造花萼出处', doc.querySelector('[data-tab-panel="routes"]').textContent.includes('拟造花萼'));
 
 // ---------------- 光锥图鉴 ----------------
 check('导航有"光锥"入口', !!doc.querySelector('.navlink[data-view="lightcones"]'));
@@ -398,19 +277,6 @@ window.fetch = async (url, opts = {}) => {
 };
 
 async function liveTests() {
-  // 抓取链路已移除：计划面板只接受手动输入，不应再有官方请求/书签
-  setCalc('1308', '行于流逝的岸', 1, 80);
-  check('不再有抓取按钮', !doc.querySelector('#plan-open') && !doc.querySelector('#plan-bm') && !doc.querySelector('#plan-pull'));
-  check('计划面板行内输入', doc.querySelectorAll('.plan-table .onum').length >= 5);
-  {
-    const row1 = doc.querySelector('.plan-table tbody tr[data-kind="calyx-exp"]');
-    const num1 = row1.querySelector('.onum');
-    num1.value = '4060000';
-    num1.dispatchEvent(new window.Event('input'));
-    check('行内输入即时反映', row1.querySelector('.onum').value === '4060000' && row1.querySelector('.lack').textContent === '1,740,000', row1.querySelector('.lack').textContent);
-  }
-  window.localStorage.removeItem('sr.planOwned');
-
   updChkBtn.disabled = false;
   updChkBtn.click();
   await new Promise(r => setTimeout(r, 80));
@@ -690,80 +556,6 @@ async function traceTests() {
     bP6Base.querySelector('image').getAttribute('href').includes('1205_skilltree1.png')
     && trB.querySelector('#tr-info').textContent.includes('小于等于生命上限的50%时，受到治疗时的回复量提高20%'));
 
-  // ---------------- 计算器大改回归 ----------------
-  window.localStorage.removeItem('sr.trace.1308');
-  window.localStorage.removeItem('sr.planOwned');
-  window.localStorage.setItem('sr.traces', '1');
-  goHash('#/calc/c/1308');
-  await new Promise(r => setTimeout(r, 40));
-  const cSlots = doc.querySelector('#calc-slots');
-  const cTrace = doc.querySelector('#calc-trace-box');
-  check('计算器渲染三槽位卡片', cSlots.querySelectorAll('.calc-slot').length === 3);
-  check('计算器渲染 4 格总览仪表盘', doc.querySelectorAll('#calc-out .dash-card').length === 4);
-  check('计算器内嵌角色行迹图与常用档位',
-    !cTrace.hidden && cTrace.querySelectorAll('.tr-node').length === 18 && cTrace.querySelectorAll('.tr-preset-btn').length === 5);
-  check('已点行迹汇总显示材料图标', cTrace.querySelectorAll('.tr-sum .cost img').length > 0);
-
-  // 行迹常用档位联动总信用点
-  const fullCreditsTxt = doc.querySelector('[data-dash="credits"] .dv').textContent;
-  cTrace.querySelector('.tr-preset-btn[data-preset="common"]').click();
-  await new Promise(r => setTimeout(r, 20));
-  const commonCreditsTxt = doc.querySelector('[data-dash="credits"] .dv').textContent;
-  cTrace.querySelector('.tr-preset-btn[data-preset="none"]').click();
-  await new Promise(r => setTimeout(r, 20));
-  const noneCreditsTxt = doc.querySelector('[data-dash="credits"] .dv').textContent;
-  const toNum = s => Number(String(s).replace(/,/g, ''));
-  check('行迹档位切换实时联动总信用点（全满 > 常用 > 不计）',
-    toNum(fullCreditsTxt) > toNum(commonCreditsTxt) && toNum(commonCreditsTxt) > toNum(noneCreditsTxt),
-    `${fullCreditsTxt} > ${commonCreditsTxt} > ${noneCreditsTxt}`);
-
-  // 遗器自动套用推荐（切换新角色时自动覆盖）
-  check('初次选中黄泉已自动套用黄泉推荐遗器',
-    doc.querySelector('#calc-slots').textContent.includes('死水深潜的先驱')
-    && doc.querySelector('#calc-slots').textContent.includes('出云显世与高天神国'));
-  // 切换为刃（1205），应自动覆盖为刃的推荐套装
-  goHash('#/calc/c/1205');
-  await new Promise(r => setTimeout(r, 30));
-  const bladeRec4 = window.SRData.relicRec('1205').sets4[0].name;
-  check('切换新角色自动覆盖推荐遗器',
-    doc.querySelector('#calc-slots').textContent.includes(bladeRec4)
-    && !doc.querySelector('#calc-slots').textContent.includes('死水深潜的先驱'));
-  doc.querySelector('.calc-slot-char [data-clear="char"]').click();
-  check('清空角色时遗器自动清空恢复默认',
-    !doc.querySelector('#calc-slots').textContent.includes(bladeRec4)
-    && doc.querySelector('#calc-rel-cnt').value === '0');
-  goHash('#/calc/c/1308');
-  await new Promise(r => setTimeout(r, 30));
-
-  // 遗器套用推荐与强化计算（不估算遗器体力）
-  const applyRec = doc.querySelector('#calc-apply-rec');
-  check('选中角色后显示一键套用推荐遗器', !!applyRec);
-  const stamBeforeRelic = doc.querySelector('[data-dash="stamina"] .dv').textContent;
-  applyRec.click();
-  await new Promise(r => setTimeout(r, 20));
-  const relExp = window.SRData.relicExp(0, 15, 6);
-  check('SRData.relicExp 6件+0→+15 精确为 456,000 经验', relExp.exp === 456000 && relExp.crystals === 456 && relExp.credits === 456000);
-  check('套用推荐遗器计入强化信用点且不新增遗器刷取行',
-    doc.querySelector('#calc-slots').textContent.includes('456,000')
-    && !doc.querySelector('#calc-out').textContent.includes('侵蚀隧洞刷取'),
-    `stamBefore=${stamBeforeRelic}`);
-
-  // 独立光锥等级区间
-  doc.querySelector('#calc-cone').value = '锋镝';
-  doc.querySelector('#calc-cone').dispatchEvent(new window.Event('change'));
-  doc.querySelector('[data-qlc="70,80"]').click();
-  await new Promise(r => setTimeout(r, 20));
-  check('光锥支持独立等级 70→80 与角色 1→80 分开计算',
-    doc.querySelector('#calc-out').textContent.includes('165,204') && doc.querySelector('#calc-out').textContent.includes('5,800,000'));
-
-  // 网格选择器弹窗
-  doc.querySelector('.calc-slot-char [data-pick="char"]').click();
-  const picker = doc.querySelector('#calc-picker');
-  check('角色可视化选择器弹窗可打开', !picker.hidden && picker.querySelectorAll('.pcard').length === window.SR_DATA.characters.length);
-  picker.querySelector('.lc-close').click();
-  check('角色选择器弹窗可关闭', picker.hidden);
-  window.localStorage.removeItem('sr.trace.1308');
-
   // 遗器分类与位面饰品清理回归
   goHash('#/relics');
   const rGroups = doc.querySelectorAll('#relic-grid .relic-group');
@@ -799,26 +591,12 @@ async function traceTests() {
   window.dispatchEvent(new window.Event('hashchange'));
   check('遗器页点返回严格回到角色详情', !detail.hidden && detail.textContent.includes('黄泉'));
 
-  // 3) 计算器 -> 独立全屏查看行迹图 -> 点返回严格回到计算器（不跳去角色详情）
-  doc.querySelector('.navlink[data-view="calc"]').click();
-  goHash('#/calc');
-  await new Promise(r => setTimeout(r, 30));
-  const calcBar0 = doc.querySelector('#calc .page-back-bar');
-  check('顶部导航进入计算器时不显示返回按钮', !calcBar0 || calcBar0.hidden, calcBar0 ? calcBar0.textContent : '');
-  doc.querySelector('#calc-char').value = '黄泉';
-  doc.querySelector('#calc-char').dispatchEvent(new window.Event('change'));
-  await new Promise(r => setTimeout(r, 30));
-  goHash('#/trace/c/1308');
-  await new Promise(r => setTimeout(r, 30));
-  const trBack = doc.querySelector('#trace .tr-back-btn');
-  check('从计算器进入行迹图时返回文案为返回养成计算器', !!trBack && trBack.textContent.includes('养成计算器'));
-  trBack.click();
-  window.dispatchEvent(new window.Event('hashchange'));
-  check('从行迹图点返回严格回到养成计算器', !doc.querySelector('#calc').hidden && detail.hidden);
-
   // ---------------- 角色详情页大改回归 ----------------
   goHash('#/c/1308');
   await new Promise(r => setTimeout(r, 30));
+  check('角色详情与行迹图全部计算器入口均受 no-calc-mod 控制',
+    !!detail.querySelector('.d-hero-calc.d-to-calc')
+    && !!detail.querySelector('.recpanel a.d-to-calc[href="#/calc/c/1308"]'));
   check('角色详情 Hero 展示真彩半身立绘与 4 格 KPI',
     !!detail.querySelector('.d-hero-art img[src*="character_preview"]')
     && detail.querySelectorAll('.d-hero-kpis .d-kpi').length === 4);
@@ -842,54 +620,65 @@ async function traceTests() {
   check('点击同命途光锥打开光锥详情弹窗', !doc.querySelector('#lc-modal').hidden);
   doc.querySelector('#lc-close').click();
 
-  // ---------------- StarRailOCR 背包回填与体力抵扣测试 ----------------
-  window.location.hash = '#/calc';
-  window.dispatchEvent(new window.Event('hashchange'));
-  setCalc('1308', '行于流逝的岸', 1, 80);
-  const stamBeforeOcr = doc.querySelector('[data-dash="stamina"] .dv').textContent;
-  const origFetch = window.fetch;
-  const sampleOcr = {
-    ok: true, exists: true, rev: 7,
-    schema: 'starrail-magicdata-inventory-v1',
-    source: 'StarRailOCR',
-    updatedAt: '2026-11-27T23:34:26+08:00',
-    count: 3,
-    items: { '2': 164584, '213': 100, '110404': 65 },
-    stamina: {
-      schema: 'starrail-magicdata-stamina-v1',
-      power: 300, powerMax: 300, reservedPower: 653,
-      fuel: 41, fuelPowerValue: 60, totalAvailablePower: 3413, stellarJade: 154,
-    },
-  };
-  window.fetch = async (url, opts) => {
-    if (String(url).startsWith('/api/inventory') && (!opts || opts.method !== 'DELETE')) {
-      return { ok: true, json: async () => sampleOcr };
+  // ---------------- 独立模块宿主：未安装隐藏 & 已安装独立拉起验证 ----------------
+  const domEmpty = new JSDOM(html, { url: 'http://localhost/index.html', runScripts: 'dangerously', pretendToBeVisual: true });
+  domEmpty.window.scrollTo = () => {};
+  domEmpty.window.fetch = async (url) => {
+    if (String(url) === '/api/modules') {
+      return { ok: true, json: async () => ({ ok: true, modules: [{ id: 'calc', name: '养成计算器', installed: false, repo: 'MingShengZouZu/StarRail-Calc', dependenciesReady: true, dependencies: [{ id: 'core-data', ready: true }] }] }) };
     }
-    return { ok: true, json: async () => ({ ok: true, cleared: true, rev: 8 }) };
+    return { ok: false, json: async () => ({ ok: false }) };
   };
-  doc.querySelector('#ocr-sync-btn').click();
+  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'data.js'), 'utf8'));
+  domEmpty.window.SR_UPDATE_LOG = [];
+  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'srdata.js'), 'utf8'));
+  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'trace.js'), 'utf8'));
+  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'detail.js'), 'utf8'));
+  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'app.js'), 'utf8'));
   await new Promise(r => setTimeout(r, 30));
-  const stamAfterOcr = doc.querySelector('[data-dash="stamina"] .dv').textContent;
-  const stamSubDefault = doc.querySelector('[data-dash="stamina"] .ds').textContent;
-  check('OCR 同步后状态徽章显示 StarRailOCR 已同步', doc.querySelector('.ocr-badge.on') && doc.querySelector('.ocr-badge.on').textContent.includes('StarRailOCR'));
-  check('OCR 同步后材料自动回填且总开拓力下降', stamAfterOcr !== stamBeforeOcr, `${stamBeforeOcr} -> ${stamAfterOcr}`);
-  check('体力抵扣默认仅勾选开拓力（300），不勾后备与燃料',
-    doc.querySelector('[data-stam-opt="usePower"]').checked === true
-    && doc.querySelector('[data-stam-opt="useReserved"]').checked === false
-    && doc.querySelector('[data-stam-opt="useFuel"]').checked === false
-    && stamSubDefault.includes('扣现有 300'), stamSubDefault);
-  const resChk = doc.querySelector('[data-stam-opt="useReserved"]');
-  resChk.checked = true;
-  resChk.dispatchEvent(new window.Event('change'));
-  check('勾选后备开拓力后抵扣额变为 953', doc.querySelector('[data-dash="stamina"] .ds').textContent.includes('扣现有 953'));
-  const fuelChk = doc.querySelector('[data-stam-opt="useFuel"]');
-  fuelChk.checked = true;
-  fuelChk.dispatchEvent(new window.Event('change'));
-  check('勾选燃料后抵扣额变为 3,413', doc.querySelector('[data-dash="stamina"] .ds').textContent.includes('扣现有 3,413'));
-  doc.querySelector('#ocr-clear-btn').click();
+  const edoc = domEmpty.window.document;
+  check('未安装 calc 模块时顶栏隐藏养成计算器入口且 body 标为 no-calc-mod',
+    edoc.querySelector('#nav-calc').hidden === true
+    && edoc.body.classList.contains('no-calc-mod'));
+  check('宿主 DOM 已彻底移除旧内嵌 #calc 区域', !edoc.querySelector('#calc'));
+  domEmpty.window.location.hash = '#/modules';
+  domEmpty.window.dispatchEvent(new domEmpty.window.Event('hashchange'));
   await new Promise(r => setTimeout(r, 30));
-  check('清空 OCR 库存后恢复原始开拓力', doc.querySelector('[data-dash="stamina"] .dv').textContent === stamBeforeOcr);
-  window.fetch = origFetch;
+  check('模块中心展示未安装卡片与下载/本地导入按钮',
+    !edoc.querySelector('#modules').hidden
+    && !!edoc.querySelector('#modules-list #mod-install-btn')
+    && !!edoc.querySelector('#modules-list #mod-import-btn'));
+
+  // 已安装状态：顶栏显示入口，跳转 #/calc/c/1308 触发 POST /api/modules/calc/launch
+  const launchCalls = [];
+  const domInstalled = new JSDOM(html, { url: 'http://localhost/index.html', runScripts: 'dangerously', pretendToBeVisual: true });
+  domInstalled.window.scrollTo = () => {};
+  domInstalled.window.fetch = async (url, opts) => {
+    if (String(url) === '/api/modules') {
+      return { ok: true, json: async () => ({ ok: true, modules: [{ id: 'calc', name: '养成计算器', installed: true, version: '1.1.1', repo: 'MingShengZouZu/StarRail-Calc', dependenciesReady: true, dependencies: [{ id: 'core-data', ready: true }] }] }) };
+    }
+    if (String(url) === '/api/modules/calc/launch') {
+      launchCalls.push(JSON.parse((opts && opts.body) || '{}'));
+      return { ok: true, json: async () => ({ ok: true, mode: 'spawned' }) };
+    }
+    return { ok: false, json: async () => ({ ok: false }) };
+  };
+  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'data.js'), 'utf8'));
+  domInstalled.window.SR_UPDATE_LOG = [];
+  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'srdata.js'), 'utf8'));
+  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'trace.js'), 'utf8'));
+  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'detail.js'), 'utf8'));
+  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'app.js'), 'utf8'));
+  await new Promise(r => setTimeout(r, 30));
+  const idoc = domInstalled.window.document;
+  check('已安装 calc 模块时顶栏显示养成计算器入口且无 no-calc-mod',
+    idoc.querySelector('#nav-calc').hidden === false
+    && !idoc.body.classList.contains('no-calc-mod'));
+  domInstalled.window.location.hash = '#/calc/c/1308';
+  domInstalled.window.dispatchEvent(new domInstalled.window.Event('hashchange'));
+  await new Promise(r => setTimeout(r, 30));
+  check('已安装时 #/calc/c/1308 调用 POST /api/modules/calc/launch 并传递角色 ID',
+    launchCalls.length === 1 && launchCalls[0].char === '1308', JSON.stringify(launchCalls));
 }
 
 liveTests().then(() => traceTests()).then(() => {

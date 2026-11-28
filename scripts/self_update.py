@@ -32,6 +32,7 @@ ALLOWED_EXACT = {
     "VERSION",
     "pyproject.toml",
     "README.md",
+    "config/modules.json",
     "scripts/serve.bat",
     "scripts/update.bat",
     "scripts/_py.bat",
@@ -39,7 +40,6 @@ ALLOWED_EXACT = {
     "web/style.css",
     "web/app.js",
     "web/detail.js",
-    "web/calc.js",
     "web/trace.js",
     "web/srdata.js",
 }

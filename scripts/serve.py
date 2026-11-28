@@ -68,6 +68,9 @@ APP_STATE_LOCK = threading.Lock()
 INVENTORY_LOCK = threading.Lock()
 INVENTORY_PATH = os.path.join(ROOT, "data", "inventory.json")
 INVENTORY_REV = [0]
+MOD_LOCK = threading.Lock()
+MOD_STATE_LOCK = threading.Lock()
+MOD_STATES = {}
 APP_STATE = {
     "running": False,
     "stage": "",
@@ -87,6 +90,56 @@ def _load_self_update():
         sys.path.insert(0, scripts_dir)
     import self_update  # noqa: PLC0415
     return self_update
+
+
+def _load_modules_mgr():
+    scripts_dir = os.path.join(ROOT, "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import modules_mgr  # noqa: PLC0415
+    return modules_mgr
+
+
+def _get_mod_state(mod_id):
+    with MOD_STATE_LOCK:
+        st = MOD_STATES.get(mod_id)
+        if st:
+            return dict(st)
+    return {
+        "running": False, "stage": "", "stageLabel": "",
+        "dlDone": 0, "dlTotal": 0, "result": None, "error": "",
+    }
+
+
+def _set_mod_state(mod_id, **kw):
+    with MOD_STATE_LOCK:
+        st = MOD_STATES.setdefault(mod_id, {
+            "running": False, "stage": "", "stageLabel": "",
+            "dlDone": 0, "dlTotal": 0, "result": None, "error": "",
+        })
+        st.update(kw)
+
+
+def _run_module_install_worker(mod_id):
+    try:
+        mm = _load_modules_mgr()
+        _set_mod_state(mod_id, running=True, stage="check", stageLabel="正在查询模块版本…",
+                       dlDone=0, dlTotal=0, result=None, error="")
+        res = mm.install_from_github(
+            mod_id,
+            root=ROOT,
+            progress_cb=lambda **kw: _set_mod_state(mod_id, **kw),
+        )
+        _set_mod_state(mod_id, running=False, stage="done", stageLabel="安装完成", result=res, error="")
+    except Exception as e:
+        _set_mod_state(mod_id, running=False, stage="error", stageLabel=f"安装失败：{e}",
+                       result={"ok": False, "error": str(e)}, error=str(e))
+    finally:
+        if MOD_LOCK.locked():
+            try:
+                MOD_LOCK.release()
+            except RuntimeError:
+                pass
 
 
 def _set_app_state(**kw):
@@ -537,6 +590,32 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/inventory":
             with INVENTORY_LOCK:
                 return self._json(200, _load_inventory_unlocked())
+        if path == "/api/modules":
+            try:
+                mm = _load_modules_mgr()
+                mods = mm.list_modules(ROOT)
+                for m in mods:
+                    m["progress"] = _get_mod_state(m["id"])
+                return self._json(200, {"ok": True, "modules": mods})
+            except Exception as e:
+                return self._json(500, {"ok": False, "error": str(e)})
+        if path.startswith("/api/modules/") and path.endswith("/progress"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4:
+                return self._json(200, {"ok": True, **_get_mod_state(parts[2])})
+        if path.startswith("/modules/"):
+            rel_parts = urllib.parse.unquote(path[len("/modules/"):]).split("/", 1)
+            if len(rel_parts) == 2:
+                mm = _load_modules_mgr()
+                full = mm.resolve_module_asset(rel_parts[0], rel_parts[1], ROOT)
+                if not full:
+                    return self._send(404, "module asset not found", "text/plain; charset=utf-8")
+                ext = os.path.splitext(full)[1].lower()
+                with open(full, "rb") as f:
+                    body = f.read()
+                self._no_store = ext in (".html", ".js", ".css", ".json")
+                return self._send(200, body, MIME.get(ext, "application/octet-stream"))
+            return self._send(404, "not found", "text/plain; charset=utf-8")
         if path == "/api/update/progress":
             return self._json(200, {"ok": True, **_get_progress()})
         if path == "/api/app/status":
@@ -647,6 +726,58 @@ class Handler(BaseHTTPRequestHandler):
             if not self._guard():
                 return
             return self._json(200, _clear_inventory())
+        if path.startswith("/api/modules/"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "modules":
+                mod_id, action = parts[2], parts[3]
+                if not self._guard():
+                    return
+                mm = _load_modules_mgr()
+                if not mm.is_valid_id(mod_id):
+                    return self._json(400, {"ok": False, "error": "invalid module id"})
+                if action == "install":
+                    if not MOD_LOCK.acquire(blocking=False):
+                        return self._json(409, {"ok": False, "busy": True, "error": "已有模块正在安装中"})
+                    threading.Thread(target=_run_module_install_worker, args=(mod_id,), daemon=True).start()
+                    return self._json(202, {"ok": True, "started": True, "id": mod_id})
+                if action == "import":
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                    except ValueError:
+                        return self._json(400, {"ok": False, "error": "invalid Content-Length"})
+                    if length <= 0 or length > mm.MAX_ZIP_BYTES:
+                        return self._json(413, {"ok": False, "error": "安装包体积无效或超出 15 MB 限制"})
+                    raw = self.rfile.read(length)
+                    tmp_dir = os.path.join(ROOT, "data")
+                    os.makedirs(tmp_dir, exist_ok=True)
+                    tmp_zip = os.path.join(tmp_dir, f".import-{mod_id}-{int(time.time() * 1000)}.zip")
+                    try:
+                        with open(tmp_zip, "wb") as f:
+                            f.write(raw)
+                        res = mm.install_from_zip(mod_id, tmp_zip, root=ROOT)
+                        return self._json(200, res)
+                    except Exception as e:
+                        return self._json(400, {"ok": False, "error": str(e)})
+                    finally:
+                        try:
+                            if os.path.exists(tmp_zip):
+                                os.remove(tmp_zip)
+                        except OSError:
+                            pass
+                if action == "uninstall":
+                    try:
+                        return self._json(200, mm.uninstall_module(mod_id, root=ROOT))
+                    except Exception as e:
+                        return self._json(400, {"ok": False, "error": str(e)})
+                if action == "launch":
+                    body, err = self._read_json_body()
+                    if err:
+                        return self._json(err[0], {"ok": False, "error": err[1]})
+                    try:
+                        return self._json(200, mm.launch_module(mod_id, payload=body if isinstance(body, dict) else {}, root=ROOT))
+                    except Exception as e:
+                        return self._json(400, {"ok": False, "error": str(e)})
+                return self._json(404, {"ok": False, "error": "unknown module action"})
         if path == "/api/app/check":
             if not self._guard():
                 return

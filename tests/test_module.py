@@ -237,6 +237,60 @@ def main():
         srv_mod.INVENTORY_PATH = orig_inv_path
         srv_mod.INVENTORY_REV[0] = orig_inv_rev
 
+    # 扩展模块管理器测试（检测 / ZIP 安装校验 / 资源解析防穿越 / 卸载）
+    import modules_mgr as mm
+    with tempfile.TemporaryDirectory() as td:
+        app_root = os.path.join(td, "StarRail-MagicData")
+        os.makedirs(os.path.join(app_root, "config"), exist_ok=True)
+        os.makedirs(os.path.join(app_root, "web"), exist_ok=True)
+        with open(os.path.join(app_root, "web", "data.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        with open(os.path.join(app_root, "config", "modules.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "modules": [{
+                    "id": "calc", "dirName": "StarRail-Calc", "name": "养成计算器", "repo": "MingShengZouZu/StarRail-Calc",
+                    "type": "standalone-app", "requires": ["core-data"],
+                }]
+            }, f, ensure_ascii=False)
+        mods0 = mm.list_modules(app_root)
+        check("模块未安装时检测为 installed=False 且依赖就绪",
+              len(mods0) == 1 and mods0[0]["id"] == "calc" and not mods0[0]["installed"] and mods0[0]["dependenciesReady"])
+        check("未安装模块静态资源解析返回 None", mm.resolve_module_asset("calc", "calc.js", app_root) is None)
+
+        zpath = os.path.join(td, "StarRail-Calc-1.0.0.zip")
+        with zipfile.ZipFile(zpath, "w") as zf:
+            zf.writestr("StarRail-Calc-1.0.0/module.json", json.dumps({
+                "id": "calc", "name": "养成计算器", "version": "1.0.0",
+                "entry": {"css": ["calc.css"], "js": ["calc.js"], "mount": "SRCalcView"},
+            }))
+            zf.writestr("StarRail-Calc-1.0.0/calc.js", "window.SRCalcView={};")
+            zf.writestr("StarRail-Calc-1.0.0/calc.css", ".ocr-console{}")
+        ires = mm.install_from_zip("calc", zpath, root=app_root)
+        check("模块 ZIP 安装成功并提取 version", ires["ok"] and ires["version"] == "1.0.0" and ires["files"] == 3)
+        mods1 = mm.list_modules(app_root)
+        check("安装后检测为 installed=True 且返回 entry",
+              mods1[0]["installed"] and mods1[0]["version"] == "1.0.0" and mods1[0]["entry"]["js"] == ["calc.js"])
+        check("模块静态资源解析成功且拒绝路径穿越",
+              mm.resolve_module_asset("calc", "calc.js", app_root) is not None
+              and mm.resolve_module_asset("calc", "../config/modules.json", app_root) is None)
+        ures = mm.uninstall_module("calc", root=app_root)
+        check("模块卸载成功并退回未安装状态", ures["ok"] and ures["removed"] and not mm.list_modules(app_root)[0]["installed"])
+
+        # .git 源码仓防误覆盖与防误删保护
+        git_target = mm.install_target_dir("calc", app_root)
+        os.makedirs(os.path.join(git_target, ".git"), exist_ok=True)
+        install_blocked = False
+        try:
+            mm.install_from_zip("calc", zpath, root=app_root)
+        except RuntimeError:
+            install_blocked = True
+        uninstall_blocked = False
+        try:
+            mm.uninstall_module("calc", root=app_root)
+        except RuntimeError:
+            uninstall_blocked = True
+        check("检测到 .git 开发仓库时阻止覆盖安装与误卸载", install_blocked and uninstall_blocked and os.path.isdir(git_target))
+
     print("\n".join(results))
     failed = sum(1 for r in results if r.startswith("FAIL"))
     print("\n%s (%d checks)" % ("ALL PASS" if failed == 0 else "%d FAILED" % failed, len(results)))

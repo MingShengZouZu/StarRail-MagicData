@@ -6,7 +6,7 @@
 <title>StarRail MagicData</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="no-calc-mod">
 <header class="topbar">
   <div class="brand pywebview-drag-region">
     <span class="logo">✦</span>
@@ -19,7 +19,8 @@
     <a class="navlink on" href="#" data-view="home">角色</a>
     <a class="navlink" href="#/lightcones" data-view="lightcones">光锥</a>
     <a class="navlink" href="#/relics" data-view="relics">遗器</a>
-    <a class="navlink" href="#/calc" data-view="calc">养成计算器</a>
+    <a class="navlink" href="#/calc" data-view="calc" id="nav-calc" hidden>养成计算器 ↗</a>
+    <a class="navlink" href="#/modules" data-view="modules" id="nav-modules">模块</a>
     <a class="navlink" href="#/update" data-view="update">更新<i class="nav-dot" id="nav-upd-dot" hidden aria-label="发现新版本"></i></a>
     <button type="button" class="nav-help-btn" id="help-btn" title="智库使用指南" aria-label="智库使用指南">?</button>
   </nav>
@@ -34,7 +35,7 @@
   <section id="home">
     <div class="calc-head">
       <h2>角色图鉴 <span class="badge" id="home-count"></span></h2>
-      <p class="hint">点击任意角色查看 1→80 晋阶、行迹与配装推荐；悬停卡片右下角「+」可一键加入养成计算器。</p>
+      <p class="hint">点击任意角色查看 1→80 晋阶、行迹与配装推荐；安装养成计算器模块后可一键带入规划。</p>
     </div>
     <div class="searchbox wide">
       <input id="q" type="search" placeholder="搜索角色名 / 属性 / 命途，如：黄泉 / 雷 / 欢愉" autocomplete="off">
@@ -114,8 +115,8 @@
         <li>
           <span class="help-ico">+</span>
           <div>
-            <b>一键加入养成计算器</b>
-            <p>首页卡片右下角「+」或角色详情右上角圆形「+」可直接带入计算器，自动套用社区推荐遗器并在选择光锥时置顶推荐光锥。</p>
+            <b>扩展模块与一键带入</b>
+            <p>在顶栏「模块」中心安装独立养成计算器（StarRail-Calc）后，卡片与详情页将显示「+」入口，可一键传送角色、光锥与遗器。</p>
           </div>
         </li>
         <li>
@@ -310,34 +311,14 @@
     </details>
   </section>
 
-  <section id="calc" hidden>
+  <section id="modules" hidden>
     <div class="calc-head">
-      <h2>养成计算器</h2>
-      <p class="hint">配置角色、光锥、遗器与行迹图，实时汇总信用点、材料明细与刷取计划。</p>
+      <h2>模块中心</h2>
+      <p class="hint">按需安装扩展模块。模块与主程序平级存放并共享本机数据底库，安装后以独立桌面窗口打开，互不干扰图鉴浏览。</p>
     </div>
-
-    <div class="calc-compat" hidden aria-hidden="true">
-      <input id="calc-char" list="char-list" autocomplete="off">
-      <input id="calc-cone" list="cone-list" autocomplete="off">
-      <input id="calc-from" type="number" min="1" max="80" step="1" value="1">
-      <input id="calc-from-range" type="range" min="1" max="80" step="1" value="1">
-      <input id="calc-to" type="number" min="1" max="80" step="1" value="80">
-      <input id="calc-to-range" type="range" min="1" max="80" step="1" value="80">
-    </div>
-
-    <div class="calc-slots" id="calc-slots"></div>
-    <p class="calc-warn hint" id="calc-warn"></p>
-
-    <div id="calc-trace-box" hidden></div>
-
-    <div id="calc-out"></div>
+    <div id="modules-list" class="mod-center-grid"></div>
   </section>
-
-  <div class="lc-modal calc-picker-modal" id="calc-picker" hidden role="dialog" aria-modal="true" aria-label="选择养成对象"></div>
 </main>
-
-<datalist id="char-list"></datalist>
-<datalist id="cone-list"></datalist>
 
 <footer>
   <span id="meta">数据加载中…</span>
@@ -349,7 +330,6 @@
 <script src="srdata.js"></script>
 <script src="trace.js"></script>
 <script src="detail.js"></script>
-<script src="calc.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

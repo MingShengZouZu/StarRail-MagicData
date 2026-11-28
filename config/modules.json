@@ -1,0 +1,21 @@
+{
+  "schema": "starrail-modules-registry-v1",
+  "modules": [
+    {
+      "id": "calc",
+      "dirName": "StarRail-Calc",
+      "name": "养成计算器",
+      "repo": "MingShengZouZu/StarRail-Calc",
+      "description": "独立养成规划工作台：角色/光锥/行迹/遗器材料核算、刷取路线、背包库存核对与 StarRailOCR 体力实时联动。",
+      "type": "standalone-app",
+      "requires": ["core-data"],
+      "optional": ["inventory.scan", "stamina.scan"],
+      "assetPattern": "StarRail-Calc-*.zip",
+      "mirrors": [
+        "https://ghfast.top/",
+        "https://ghproxy.net/",
+        ""
+      ]
+    }
+  ]
+}
