@@ -3,6 +3,7 @@ dist/
 build/
 _internal/
 *.exe
+*.exe.config
 
 # 运行期产物
 .backup/

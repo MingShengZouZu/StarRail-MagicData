@@ -171,6 +171,67 @@ def _find_python_with_webview():
     return None
 
 
+def _ensure_pythonnet_ascii_path():
+    """修复 Windows 下 pythonnet/clr_loader 在中文路径加载 Python.Runtime.dll 失败的问题。"""
+    if os.name != "nt":
+        return
+    try:
+        import shutil as _shutil
+        import pythonnet as _pn
+        src_rt = os.path.join(os.path.dirname(os.path.abspath(_pn.__file__)), "runtime")
+        src_dll = os.path.join(src_rt, "Python.Runtime.dll")
+        if not os.path.isfile(src_dll) or src_dll.isascii():
+            return
+        # 挑选一个全 ASCII 的本机缓存目录（优先 LOCALAPPDATA，若用户名含中文则回退 ProgramData）
+        candidates = [
+            os.path.join(os.environ.get("LOCALAPPDATA") or "", "StarRailHub", "pythonnet_rt"),
+            os.path.join(os.environ.get("PROGRAMDATA") or r"C:\ProgramData", "StarRailHub", "pythonnet_rt"),
+        ]
+        ascii_base = ""
+        for c in candidates:
+            if c and c.isascii():
+                try:
+                    os.makedirs(os.path.join(c, "runtime"), exist_ok=True)
+                    ascii_base = c
+                    break
+                except OSError:
+                    continue
+        if not ascii_base:
+            return
+        dst_rt = os.path.join(ascii_base, "runtime")
+        for fn in os.listdir(src_rt):
+            sp = os.path.join(src_rt, fn)
+            dp = os.path.join(dst_rt, fn)
+            if os.path.isfile(sp):
+                if (not os.path.isfile(dp)) or os.path.getsize(sp) != os.path.getsize(dp):
+                    _shutil.copy2(sp, dp)
+        _pn.__file__ = os.path.join(ascii_base, "__init__.py")
+    except Exception:
+        pass
+
+
+def _ensure_dotnet_remote_sources_config():
+    """在打包版 (--onedir) 首次初始化 CLR 前确保同级存在 .exe.config 启用 loadFromRemoteSources，
+    避免低完整性目录或浏览器下载解压后的 Zone.Identifier 触发 .NET 0x80131515 异常。"""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    try:
+        cfg_path = sys.executable + ".config"
+        if os.path.isfile(cfg_path):
+            return
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            f.write(
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                "<configuration>\n"
+                "  <runtime>\n"
+                '    <loadFromRemoteSources enabled="true"/>\n'
+                "  </runtime>\n"
+                "</configuration>\n"
+            )
+    except Exception:
+        pass
+
+
 def main(argv=None) -> int:
     serve._safe_stdout()
     ap = argparse.ArgumentParser(description="StarRail MagicData 独立桌面窗口")
@@ -183,6 +244,8 @@ def main(argv=None) -> int:
     if not args.smoke_test and _focus_existing_window(WINDOW_TITLE):
         return 0
 
+    _ensure_dotnet_remote_sources_config()
+    _ensure_pythonnet_ascii_path()
     try:
         import webview
     except ImportError:
