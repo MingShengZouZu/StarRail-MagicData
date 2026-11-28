@@ -841,6 +841,55 @@ async function traceTests() {
   samePathCards[0].click();
   check('点击同命途光锥打开光锥详情弹窗', !doc.querySelector('#lc-modal').hidden);
   doc.querySelector('#lc-close').click();
+
+  // ---------------- StarRailOCR 背包回填与体力抵扣测试 ----------------
+  window.location.hash = '#/calc';
+  window.dispatchEvent(new window.Event('hashchange'));
+  setCalc('1308', '行于流逝的岸', 1, 80);
+  const stamBeforeOcr = doc.querySelector('[data-dash="stamina"] .dv').textContent;
+  const origFetch = window.fetch;
+  const sampleOcr = {
+    ok: true, exists: true, rev: 7,
+    schema: 'starrail-magicdata-inventory-v1',
+    source: 'StarRailOCR',
+    updatedAt: '2026-11-27T23:34:26+08:00',
+    count: 3,
+    items: { '2': 164584, '213': 100, '110404': 65 },
+    stamina: {
+      schema: 'starrail-magicdata-stamina-v1',
+      power: 300, powerMax: 300, reservedPower: 653,
+      fuel: 41, fuelPowerValue: 60, totalAvailablePower: 3413, stellarJade: 154,
+    },
+  };
+  window.fetch = async (url, opts) => {
+    if (String(url).startsWith('/api/inventory') && (!opts || opts.method !== 'DELETE')) {
+      return { ok: true, json: async () => sampleOcr };
+    }
+    return { ok: true, json: async () => ({ ok: true, cleared: true, rev: 8 }) };
+  };
+  doc.querySelector('#ocr-sync-btn').click();
+  await new Promise(r => setTimeout(r, 30));
+  const stamAfterOcr = doc.querySelector('[data-dash="stamina"] .dv').textContent;
+  const stamSubDefault = doc.querySelector('[data-dash="stamina"] .ds').textContent;
+  check('OCR 同步后状态徽章显示 StarRailOCR 已同步', doc.querySelector('.ocr-badge.on') && doc.querySelector('.ocr-badge.on').textContent.includes('StarRailOCR'));
+  check('OCR 同步后材料自动回填且总开拓力下降', stamAfterOcr !== stamBeforeOcr, `${stamBeforeOcr} -> ${stamAfterOcr}`);
+  check('体力抵扣默认仅勾选开拓力（300），不勾后备与燃料',
+    doc.querySelector('[data-stam-opt="usePower"]').checked === true
+    && doc.querySelector('[data-stam-opt="useReserved"]').checked === false
+    && doc.querySelector('[data-stam-opt="useFuel"]').checked === false
+    && stamSubDefault.includes('扣现有 300'), stamSubDefault);
+  const resChk = doc.querySelector('[data-stam-opt="useReserved"]');
+  resChk.checked = true;
+  resChk.dispatchEvent(new window.Event('change'));
+  check('勾选后备开拓力后抵扣额变为 953', doc.querySelector('[data-dash="stamina"] .ds').textContent.includes('扣现有 953'));
+  const fuelChk = doc.querySelector('[data-stam-opt="useFuel"]');
+  fuelChk.checked = true;
+  fuelChk.dispatchEvent(new window.Event('change'));
+  check('勾选燃料后抵扣额变为 3,413', doc.querySelector('[data-dash="stamina"] .ds').textContent.includes('扣现有 3,413'));
+  doc.querySelector('#ocr-clear-btn').click();
+  await new Promise(r => setTimeout(r, 30));
+  check('清空 OCR 库存后恢复原始开拓力', doc.querySelector('[data-dash="stamina"] .dv').textContent === stamBeforeOcr);
+  window.fetch = origFetch;
 }
 
 liveTests().then(() => traceTests()).then(() => {

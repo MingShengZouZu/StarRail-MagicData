@@ -9,6 +9,7 @@ data/.backup/
 data/update-log.json
 data/app-update-cache.json
 data/owned.json
+data/inventory.json
 data/webview_profile/
 data/desktop-error.log
 web/update-log.js

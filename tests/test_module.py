@@ -199,6 +199,44 @@ def main():
               rb["ok"] and rb["toVersion"] == "1.1.0"
               and open(os.path.join(td, "web", "app.js"), encoding="utf-8").read() == "old-app")
 
+    # StarRailOCR 背包与体力接口测试（隔离临时路径，不污染本地 data/inventory.json）
+    import serve as srv_mod
+    orig_inv_path = srv_mod.INVENTORY_PATH
+    orig_inv_rev = srv_mod.INVENTORY_REV[0]
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            srv_mod.INVENTORY_PATH = os.path.join(td, "inventory.json")
+            srv_mod.INVENTORY_REV[0] = 0
+            empty = srv_mod._load_inventory_unlocked()
+            check("inventory 初始为空", empty["ok"] and not empty["exists"] and empty["items"] == {})
+            sample_body = {
+                "schema": "starrail-magicdata-inventory-v1",
+                "source": "StarRailOCR",
+                "updatedAt": "2026-11-27T23:34:26+08:00",
+                "count": 2,
+                "items": {"2": 164584, "213": 120, "bad": -5},
+                "stamina": {
+                    "schema": "starrail-magicdata-stamina-v1",
+                    "power": 300, "powerMax": 300,
+                    "reservedPower": 653, "fuel": 41, "fuelPowerValue": 60,
+                    "totalAvailablePower": 3413, "stellarJade": 154,
+                },
+            }
+            saved, err = srv_mod._save_inventory(sample_body)
+            check("inventory 写入成功且 rev 递增", err is None and saved["ok"] and saved["count"] == 3 and saved["hasStamina"] and saved["rev"] == 1)
+            loaded = srv_mod._load_inventory_unlocked()
+            check("inventory 读取保留材料与体力并清洗负数",
+                  loaded["exists"] and loaded["items"]["2"] == 164584 and loaded["items"]["bad"] == 0
+                  and loaded["stamina"]["power"] == 300 and loaded["stamina"]["fuel"] == 41 and loaded["stamina"]["totalAvailablePower"] == 3413)
+            _, bad_err = srv_mod._save_inventory({"schema": "empty"})
+            check("inventory 拒绝无 items/stamina 的非法请求", bad_err is not None)
+            cleared = srv_mod._clear_inventory()
+            check("inventory 清空后恢复不存在且 rev 递增",
+                  cleared["ok"] and cleared["rev"] == 2 and not srv_mod._load_inventory_unlocked()["exists"])
+    finally:
+        srv_mod.INVENTORY_PATH = orig_inv_path
+        srv_mod.INVENTORY_REV[0] = orig_inv_rev
+
     print("\n".join(results))
     failed = sum(1 for r in results if r.startswith("FAIL"))
     print("\n%s (%d checks)" % ("ALL PASS" if failed == 0 else "%d FAILED" % failed, len(results)))

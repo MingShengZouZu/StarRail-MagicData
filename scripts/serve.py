@@ -65,6 +65,9 @@ UPDATE_LOCK = threading.Lock()   # 同一时间只允许一次更新
 STATE_LOCK = threading.Lock()
 APP_LOCK = threading.Lock()
 APP_STATE_LOCK = threading.Lock()
+INVENTORY_LOCK = threading.Lock()
+INVENTORY_PATH = os.path.join(ROOT, "data", "inventory.json")
+INVENTORY_REV = [0]
 APP_STATE = {
     "running": False,
     "stage": "",
@@ -344,6 +347,153 @@ def run_update(extra, timeout, mode="full"):
             "result": data, "output": tail[-8000:]}
 
 
+def _num(v, default=0):
+    try:
+        n = float(v)
+        if n < 0 or n != n:
+            return default
+        return int(n) if n.is_integer() else round(n, 4)
+    except Exception:
+        return default
+
+
+def _load_inventory_unlocked():
+    if not os.path.isfile(INVENTORY_PATH):
+        return {
+            "ok": True,
+            "exists": False,
+            "schema": "starrail-magicdata-inventory-v1",
+            "source": "",
+            "updatedAt": "",
+            "receivedAt": "",
+            "count": 0,
+            "items": {},
+            "stamina": None,
+            "rev": INVENTORY_REV[0],
+        }
+    try:
+        with open(INVENTORY_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("invalid inventory json")
+        rev = max(INVENTORY_REV[0], int(data.get("rev") or 1))
+        INVENTORY_REV[0] = rev
+        items_map = data.get("items") if isinstance(data.get("items"), dict) else {}
+        return {
+            "ok": True,
+            "exists": True,
+            "schema": data.get("schema") or "starrail-magicdata-inventory-v1",
+            "source": data.get("source") or "",
+            "updatedAt": data.get("updatedAt") or "",
+            "receivedAt": data.get("receivedAt") or "",
+            "count": len(items_map),
+            "items": items_map,
+            "stamina": data.get("stamina") if isinstance(data.get("stamina"), dict) else None,
+            "rev": rev,
+        }
+    except Exception:
+        return {
+            "ok": True,
+            "exists": False,
+            "schema": "starrail-magicdata-inventory-v1",
+            "source": "",
+            "updatedAt": "",
+            "receivedAt": "",
+            "count": 0,
+            "items": {},
+            "stamina": None,
+            "rev": INVENTORY_REV[0],
+        }
+
+
+def _save_inventory(body):
+    if not isinstance(body, dict):
+        return None, "invalid json object"
+    raw_items = body.get("items")
+    raw_stamina = body.get("stamina")
+    if raw_items is not None and not isinstance(raw_items, dict):
+        return None, "items must be an object"
+    if raw_stamina is not None and not isinstance(raw_stamina, dict):
+        return None, "stamina must be an object"
+    if raw_items is None and raw_stamina is None:
+        return None, "missing items or stamina"
+
+    with INVENTORY_LOCK:
+        prev = _load_inventory_unlocked()
+        if raw_items is not None:
+            clean_items = {}
+            for k, v in raw_items.items():
+                ks = str(k).strip()
+                if not ks:
+                    continue
+                clean_items[ks] = _num(v, 0)
+        else:
+            clean_items = dict(prev.get("items") or {})
+
+        if raw_stamina is not None:
+            power = _num(raw_stamina.get("power"), 0)
+            power_max = _num(raw_stamina.get("powerMax"), 300) or 300
+            reserved = _num(raw_stamina.get("reservedPower"), 0)
+            fuel = _num(raw_stamina.get("fuel"), 0)
+            fuel_val = _num(raw_stamina.get("fuelPowerValue"), 60) or 60
+            total_avail = _num(raw_stamina.get("totalAvailablePower"), power + reserved + fuel * fuel_val)
+            stamina_obj = {
+                "schema": str(raw_stamina.get("schema") or "starrail-magicdata-stamina-v1"),
+                "source": str(raw_stamina.get("source") or body.get("source") or ""),
+                "updatedAt": str(raw_stamina.get("updatedAt") or body.get("updatedAt") or ""),
+                "power": power,
+                "powerMax": power_max,
+                "reservedPower": reserved,
+                "fuel": fuel,
+                "fuelPowerValue": fuel_val,
+                "totalAvailablePower": total_avail,
+                "stellarJade": _num(raw_stamina.get("stellarJade"), 0),
+            }
+        else:
+            stamina_obj = prev.get("stamina")
+
+        rev = max(INVENTORY_REV[0], int(prev.get("rev") or 0)) + 1
+        INVENTORY_REV[0] = rev
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%S")
+        record = {
+            "schema": str(body.get("schema") or "starrail-magicdata-inventory-v1"),
+            "source": str(body.get("source") or prev.get("source") or ""),
+            "updatedAt": str(body.get("updatedAt") or now_iso),
+            "receivedAt": now_iso,
+            "count": len(clean_items),
+            "items": clean_items,
+            "stamina": stamina_obj,
+            "rev": rev,
+        }
+        os.makedirs(os.path.dirname(INVENTORY_PATH), exist_ok=True)
+        tmp_path = INVENTORY_PATH + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(record, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, INVENTORY_PATH)
+        return {
+            "ok": True,
+            "exists": True,
+            "count": record["count"],
+            "updatedAt": record["updatedAt"],
+            "receivedAt": record["receivedAt"],
+            "hasStamina": record["stamina"] is not None,
+            "rev": rev,
+        }, None
+
+
+def _clear_inventory():
+    with INVENTORY_LOCK:
+        prev = _load_inventory_unlocked()
+        if os.path.isfile(INVENTORY_PATH):
+            try:
+                os.remove(INVENTORY_PATH)
+            except OSError:
+                pass
+        rev = max(INVENTORY_REV[0], int(prev.get("rev") or 0)) + 1
+        INVENTORY_REV[0] = rev
+        return {"ok": True, "cleared": True, "rev": rev}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "StarRailData/1.1"
 
@@ -360,7 +510,7 @@ class Handler(BaseHTTPRequestHandler):
         if cors:
             self.send_header("Access-Control-Allow-Origin", cors)
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-SR-Request")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(raw)
@@ -369,10 +519,24 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False), cors=cors)
 
     def do_OPTIONS(self):
+        origin = self.headers.get("Origin", "")
+        if origin and origin in _allowed_origins():
+            return self._send(204, b"", "text/plain; charset=utf-8", cors=origin)
         return self._send(403, "forbidden", "text/plain; charset=utf-8")
+
+    def do_DELETE(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/inventory":
+            if not self._guard():
+                return
+            return self._json(200, _clear_inventory())
+        return self._json(404, {"ok": False, "error": "unknown api"})
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/inventory":
+            with INVENTORY_LOCK:
+                return self._json(200, _load_inventory_unlocked())
         if path == "/api/update/progress":
             return self._json(200, {"ok": True, **_get_progress()})
         if path == "/api/app/status":
@@ -406,10 +570,15 @@ class Handler(BaseHTTPRequestHandler):
                         log = json.load(f)[:10]
                 except Exception:
                     log = []
+                with INVENTORY_LOCK:
+                    inv = _load_inventory_unlocked()
                 return self._json(200, {"ok": True, "generatedAt": meta.get("generatedAt"),
                                         "counts": meta.get("counts"), "log": log,
                                         "busy": UPDATE_LOCK.locked(),
                                         "canUpdate": CAN_UPDATE,
+                                        "inventoryRev": inv.get("rev", 0),
+                                        "inventoryUpdatedAt": inv.get("updatedAt", ""),
+                                        "inventoryCount": inv.get("count", 0),
                                         "server": "serve.py"})
             except Exception as e:
                 return self._json(500, {"ok": False, "error": str(e)})
@@ -462,6 +631,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/inventory":
+            if not self._guard():
+                return
+            body, err = self._read_json_body()
+            if err:
+                return self._json(err[0], {"ok": False, "error": err[1]})
+            res, serr = _save_inventory(body)
+            if serr:
+                return self._json(400, {"ok": False, "error": serr})
+            print("[%s] /api/inventory updated: count=%s hasStamina=%s rev=%s"
+                  % (time.strftime("%H:%M:%S"), res["count"], res["hasStamina"], res["rev"]), flush=True)
+            return self._json(200, res)
+        if path == "/api/inventory/clear":
+            if not self._guard():
+                return
+            return self._json(200, _clear_inventory())
         if path == "/api/app/check":
             if not self._guard():
                 return

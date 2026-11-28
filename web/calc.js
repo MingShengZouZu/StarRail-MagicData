@@ -21,6 +21,8 @@
     const P_PLAN = 'sr.planOwned';
     const P_RATES = 'sr.rates';
     const P_CALC = 'sr.calcState';
+    const P_OCR = 'sr.ocrInventory';
+    const P_STAM_OPTS = 'sr.staminaOpts';
 
     const state = {
       lcFrom: 1,
@@ -41,6 +43,10 @@
       traceSummary: null, // { cid, credits, mats, preset, activeCount, totalCount }
       lastRecCharId: null,
       picker: null, // { kind, slot, q, rarity, element, path, samePathOnly }
+      ocr: null, // { exists, source, updatedAt, count, items, stamina, rev }
+      staminaOpts: { usePower: true, useReserved: false, useFuel: false },
+      ocrPolling: false,
+      ocrSyncedOnce: false,
     };
 
     const ELEM_MAP = {
@@ -67,6 +73,181 @@
       localStorage.removeItem(P_CALC);
       localStorage.removeItem(P_PLAN);
     } catch (e) { /* ignore */ }
+
+    /* ---------- StarRailOCR 背包库存与体力同步 ---------- */
+    function emptyOcr() {
+      return { exists: false, source: '', updatedAt: '', count: 0, items: {}, stamina: null, rev: 0 };
+    }
+    function normalizeOcrPayload(raw, prev) {
+      if (!raw || typeof raw !== 'object') return emptyOcr();
+      const base = prev && prev.exists ? prev : emptyOcr();
+      // 支持整包 inventory+stamina，也兼容单独导入 stamina.json
+      const isStaminaOnly = raw.schema === 'starrail-magicdata-stamina-v1' && !raw.items && ('power' in raw || 'fuel' in raw);
+      const rawItems = isStaminaOnly ? base.items : (raw.items && typeof raw.items === 'object' ? raw.items : base.items);
+      const cleanItems = {};
+      for (const [k, v] of Object.entries(rawItems || {})) {
+        const n = Number(v);
+        if (k && Number.isFinite(n) && n >= 0) cleanItems[String(k)] = n;
+      }
+      const rawStam = isStaminaOnly ? raw : (raw.stamina && typeof raw.stamina === 'object' ? raw.stamina : (raw.stamina === null ? null : base.stamina));
+      let stamina = null;
+      if (rawStam && typeof rawStam === 'object') {
+        const power = Math.max(0, Number(rawStam.power) || 0);
+        const powerMax = Math.max(1, Number(rawStam.powerMax) || 300);
+        const reservedPower = Math.max(0, Number(rawStam.reservedPower) || 0);
+        const fuel = Math.max(0, Number(rawStam.fuel) || 0);
+        const fuelPowerValue = Math.max(1, Number(rawStam.fuelPowerValue) || 60);
+        const totalAvailablePower = Number.isFinite(Number(rawStam.totalAvailablePower))
+          ? Math.max(0, Number(rawStam.totalAvailablePower))
+          : (power + reservedPower + fuel * fuelPowerValue);
+        stamina = {
+          schema: rawStam.schema || 'starrail-magicdata-stamina-v1',
+          source: rawStam.source || raw.source || base.source || 'StarRailOCR',
+          updatedAt: rawStam.updatedAt || raw.updatedAt || '',
+          power, powerMax, reservedPower, fuel, fuelPowerValue, totalAvailablePower,
+          stellarJade: Math.max(0, Number(rawStam.stellarJade) || 0),
+        };
+      }
+      const count = Object.keys(cleanItems).length;
+      const exists = raw.exists === false ? false : (count > 0 || !!stamina);
+      return {
+        exists,
+        source: raw.source || (stamina && stamina.source) || base.source || 'StarRailOCR',
+        updatedAt: raw.updatedAt || (stamina && stamina.updatedAt) || base.updatedAt || '',
+        count,
+        items: cleanItems,
+        stamina,
+        rev: Number(raw.rev) || (base.rev || 0),
+      };
+    }
+    state.ocr = normalizeOcrPayload(readJSON(P_OCR, null));
+    {
+      const savedOpts = readJSON(P_STAM_OPTS, null);
+      if (savedOpts && typeof savedOpts === 'object') {
+        state.staminaOpts = {
+          usePower: savedOpts.usePower !== false,
+          useReserved: !!savedOpts.useReserved,
+          useFuel: !!savedOpts.useFuel,
+        };
+      }
+    }
+
+    function applyInventory(payload, opts = {}) {
+      const next = normalizeOcrPayload(payload, opts.merge ? state.ocr : null);
+      state.ocr = next;
+      if (next.exists) writeJSON(P_OCR, next);
+      else { try { localStorage.removeItem(P_OCR); } catch (e) { /* ignore */ } }
+      if (opts.resetManual !== false) {
+        try { localStorage.removeItem(P_PLAN); } catch (e) { /* ignore */ }
+      }
+      if (opts.rerender !== false && !calcView.hidden) renderResultsOnly();
+      return next;
+    }
+
+    async function fetchServerInventory(silent) {
+      if (typeof fetch !== 'function' || !/^https?:$/i.test(location.protocol || '')) return false;
+      try {
+        const r = await fetch('/api/inventory', { cache: 'no-store' });
+        if (!r.ok) return false;
+        const data = await r.json();
+        if (!data || !data.ok) return false;
+        if (data.exists) {
+          const changed = data.rev !== state.ocr.rev || !state.ocr.exists;
+          applyInventory(data, { resetManual: changed, rerender: changed || !silent });
+        } else if (state.ocr.exists && data.rev > state.ocr.rev) {
+          applyInventory(emptyOcr(), { resetManual: true, rerender: true });
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function clearServerInventory() {
+      applyInventory(emptyOcr(), { resetManual: true, rerender: true });
+      if (typeof fetch === 'function' && /^https?:$/i.test(location.protocol || '')) {
+        try {
+          await fetch('/api/inventory', { method: 'DELETE', headers: { 'X-SR-Request': '1' } });
+        } catch (e) { /* ignore */ }
+      }
+    }
+
+    function staminaCreditInfo(needStamina) {
+      const st = state.ocr && state.ocr.stamina;
+      const need = Math.max(0, Number(needStamina) || 0);
+      const baseDays = need > 0 ? Math.round((need / 240) * 10) / 10 : 0;
+      if (!st) {
+        return { hasStamina: false, deduct: 0, netStamina: need, netDays: baseDays, power: 0, reserved: 0, fuel: 0, fuelPower: 0, totalAvail: 0 };
+      }
+      const power = Math.max(0, Number(st.power) || 0);
+      const reserved = Math.max(0, Number(st.reservedPower) || 0);
+      const fuel = Math.max(0, Number(st.fuel) || 0);
+      const fuelVal = Math.max(1, Number(st.fuelPowerValue) || 60);
+      const fuelPower = fuel * fuelVal;
+      const o = state.staminaOpts || { usePower: true, useReserved: false, useFuel: false };
+      const deduct = (o.usePower ? power : 0) + (o.useReserved ? reserved : 0) + (o.useFuel ? fuelPower : 0);
+      const netStamina = Math.max(0, need - deduct);
+      const netDays = netStamina > 0 ? Math.round((netStamina / 240) * 10) / 10 : 0;
+      return { hasStamina: true, deduct, netStamina, netDays, power, reserved, fuel, fuelPower, totalAvail: st.totalAvailablePower || (power + reserved + fuelPower) };
+    }
+
+    function fmtSyncTime(iso) {
+      if (!iso) return '';
+      const m = String(iso).match(/(\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+      return m ? `${m[1]} ${m[2]}` : String(iso).slice(0, 16);
+    }
+
+    function renderOcrBar() {
+      const ocr = state.ocr || emptyOcr();
+      const st = ocr.stamina;
+      const o = state.staminaOpts || { usePower: true, useReserved: false, useFuel: false };
+      const statusHtml = ocr.exists
+        ? `<span class="ocr-badge on">✦ ${esc(ocr.source || 'StarRailOCR')} 已同步</span>
+           <span class="ocr-meta">${ocr.count ? `${ocr.count} 种材料` : ''}${ocr.updatedAt ? ` · ${esc(fmtSyncTime(ocr.updatedAt))}` : ''}</span>`
+        : `<span class="ocr-badge">背包未同步</span>
+           <span class="ocr-meta">支持 StarRailOCR 实时推送（POST /api/inventory）或本地导入 JSON</span>`;
+      const staminaHtml = st ? `
+        <div class="ocr-stam-row">
+          <span class="ocr-stam-lbl">体力抵扣：</span>
+          <label class="ocr-chk"><input type="checkbox" data-stam-opt="usePower" ${o.usePower ? 'checked' : ''}> 开拓力 <b>${fmt(st.power)}/${fmt(st.powerMax)}</b></label>
+          <label class="ocr-chk"><input type="checkbox" data-stam-opt="useReserved" ${o.useReserved ? 'checked' : ''}> 后备 <b>${fmt(st.reservedPower)}</b></label>
+          <label class="ocr-chk"><input type="checkbox" data-stam-opt="useFuel" ${o.useFuel ? 'checked' : ''}> 燃料 <b>${fmt(st.fuel)}</b><span class="hint">（=${fmt(st.fuel * (st.fuelPowerValue || 60))}）</span></label>
+          <span class="ocr-pill">总可用 <b>${fmt(st.totalAvailablePower)}</b></span>
+          ${st.stellarJade ? `<span class="ocr-pill jade">星琼 <b>${fmt(st.stellarJade)}</b></span>` : ''}
+        </div>` : '';
+      return `
+        <div class="ocr-bar" id="ocr-bar">
+          <div class="ocr-top">
+            <div class="ocr-info">${statusHtml}</div>
+            <div class="ocr-acts">
+              <button type="button" class="chip sm" id="ocr-sync-btn" title="从本机服务拉取最新 StarRailOCR 数据">刷新同步</button>
+              <button type="button" class="chip sm" id="ocr-import-btn" title="手动选择 inventory.json 或 stamina.json">导入 JSON</button>
+              <input type="file" id="ocr-file-input" accept=".json,application/json" hidden>
+              ${ocr.exists ? '<button type="button" class="chip sm" id="ocr-restore-btn" title="清除手动微调并恢复为 OCR 数值">恢复 OCR</button>' : ''}
+              ${ocr.exists ? '<button type="button" class="chip sm" id="ocr-clear-btn" title="清空已同步的背包与体力数据">清空库存</button>' : ''}
+            </div>
+          </div>
+          ${staminaHtml}
+        </div>`;
+    }
+
+    function startOcrPolling() {
+      if (state.ocrPolling || typeof fetch !== 'function' || !/^https?:$/i.test(location.protocol || '')) return;
+      state.ocrPolling = true;
+      const checkRev = async () => {
+        if (calcView.hidden) return;
+        try {
+          const r = await fetch('/api/status', { cache: 'no-store' });
+          if (!r.ok) return;
+          const s = await r.json();
+          if (s && typeof s.inventoryRev === 'number' && s.inventoryRev !== state.ocr.rev) {
+            await fetchServerInventory(true);
+          }
+        } catch (e) { /* ignore */ }
+      };
+      setInterval(checkRev, 3500);
+      window.addEventListener('focus', checkRev);
+    }
 
     function specialIconUrl(kind) {
       if (kind === 'credit') {
@@ -763,6 +944,7 @@
     function planBase(c, lc, cx, cy, lx, ly, extraCredits) {
       const over = readJSON(P_RATES, {});
       const withTraces = localStorage.getItem('sr.traces') !== '0';
+      const ocrOwned = (state.ocr && state.ocr.exists) ? state.ocr.items : undefined;
       const p = SRData.plan({
         character: c || undefined,
         lightCone: lc || undefined,
@@ -771,6 +953,7 @@
         charAscended: state.charAscended,
         lcAscended: state.lcAscended,
         rates: over,
+        owned: ocrOwned,
         includeTraces: withTraces,
         traceOverride: withTraces ? currentTraceOverride(c) : null,
         extraCredits: extraCredits || 0,
@@ -780,6 +963,7 @@
         weeklyCap: (p.rates.echo && p.rates.echo.weeklyCap) || 3,
         rows: p.rows.map(r => ({
           key: r.key, kind: r.kind, label: r.label, icon: r.icon || '', detail: r.detail, detailItems: r.detailItems || null, need: r.need,
+          ocrOwned: r.owned || 0,
           perRun: r.perRun, perRunUnit: r.perRunUnit, source: r.source || '', unit: r.unit,
         })),
       };
@@ -787,7 +971,8 @@
 
     function rowCalc(r, owned, rates) {
       const need = r.need || 0;
-      const rawOwn = Math.max(0, Number(owned[r.key] || 0));
+      const hasManual = owned && Object.prototype.hasOwnProperty.call(owned, r.key);
+      const rawOwn = Math.max(0, Number(hasManual ? owned[r.key] : (r.ocrOwned || 0)));
       const own = rawOwn >= need - 1e-4 ? need : rawOwn;
       const lack = Math.max(0, need - own);
       const up = (n) => (n > 1e-9 ? Math.ceil(n - 1e-9) : 0);
@@ -807,16 +992,35 @@
         else if (r.kind === 'stagnant') stagnantRuns += d.runs || 0;
         else if (r.kind && r.kind.startsWith('calyx')) calyxRuns += d.runs || 0;
       }
+      const sc = staminaCreditInfo(stamina);
       return {
         runs, stamina, echoRuns, calyxRuns, stagnantRuns,
         days: stamina > 0 ? Math.round((stamina / 240) * 10) / 10 : 0,
+        deductStamina: sc.deduct,
+        netStamina: sc.netStamina,
+        netDays: sc.netDays,
+        hasStaminaCredit: sc.hasStamina,
         weeks: base.weeklyCap ? Math.ceil(echoRuns / base.weeklyCap) : 0,
       };
     }
 
+    function staminaSubText(t) {
+      if (!t || !t.stamina) return '无需额外开拓力';
+      if (t.hasStaminaCredit && t.deductStamina > 0) {
+        if (t.netStamina <= 0) return `扣现有 ${fmt(t.deductStamina)} 后已足够（当天可刷齐）`;
+        return `扣现有 ${fmt(t.deductStamina)} 后还需 ${fmt(t.netStamina)}（约 ${t.netDays} 天）`;
+      }
+      return `约 ${t.days} 天（按 240/天）`;
+    }
+
     function totalsHtml(t) {
+      const stamExtra = t.stamina
+        ? (t.hasStaminaCredit && t.deductStamina > 0
+          ? (t.netStamina <= 0 ? `（现有 ${fmt(t.deductStamina)} 已够）` : `（扣现有后还需 ${fmt(t.netStamina)}，约 ${t.netDays} 天）`)
+          : `（约 ${t.days} 天）`)
+        : '';
       return `<span>合计 <b>${fmt(t.runs)}</b> 次</span>
-        <span>开拓力 <b>${fmt(t.stamina)}</b>${t.days ? `（约 ${t.days} 天）` : ''}</span>
+        <span>开拓力 <b>${fmt(t.stamina)}</b>${stamExtra}</span>
         <span>其中历战余响 <b>${fmt(t.echoRuns)}</b> 次${t.weeks > 1 ? `（约 ${t.weeks} 周）` : ''}</span>`;
     }
 
@@ -879,8 +1083,9 @@
         </tr>`;
       }).join('');
       const enemyNote = noStamRows.map(r => {
+        const showLack = !!(state.ocr && state.ocr.exists);
         const bodyChips = r.detailItems && r.detailItems.length
-          ? `<span class="enemy-chips">${detailChips(r.detailItems, false)}</span>`
+          ? `<span class="enemy-chips">${detailChips(r.detailItems, showLack)}</span>`
           : r.detail.map(esc).join('，');
         const tailHint = r.kind === 'fate'
           ? '（不耗开拓力，通过模拟/差分宇宙积分、无名勋礼、活动或商店兑换获取）'
@@ -929,7 +1134,7 @@
       }
       if (elS && t) {
         bump(elS.querySelector('.dv'), fmt(t.stamina));
-        elS.querySelector('.ds').textContent = t.stamina ? `约 ${t.days} 天（按 240/天）` : '无需额外开拓力';
+        elS.querySelector('.ds').textContent = staminaSubText(t);
       }
       if (elR && t) {
         bump(elR.querySelector('.dv'), fmt(t.runs) + ' 次');
@@ -968,6 +1173,50 @@
     }
 
     function bindPlan() {
+      const syncBtn = $('#ocr-sync-btn');
+      if (syncBtn) syncBtn.onclick = async () => {
+        syncBtn.disabled = true;
+        const ok = await fetchServerInventory(false);
+        syncBtn.disabled = false;
+        syncBtn.textContent = ok ? '已同步' : '无本机服务';
+        setTimeout(() => { if (syncBtn) syncBtn.textContent = '刷新同步'; }, 1400);
+      };
+      const impBtn = $('#ocr-import-btn');
+      const fileInp = $('#ocr-file-input');
+      if (impBtn && fileInp) {
+        impBtn.onclick = () => fileInp.click();
+        fileInp.onchange = () => {
+          const f = fileInp.files && fileInp.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const obj = JSON.parse(String(reader.result || '{}'));
+              applyInventory(obj, { merge: true, resetManual: true, rerender: true });
+            } catch (e) {
+              alert('JSON 格式无法解析：' + e.message);
+            }
+          };
+          reader.readAsText(f, 'utf-8');
+          fileInp.value = '';
+        };
+      }
+      const restoreBtn = $('#ocr-restore-btn');
+      if (restoreBtn) restoreBtn.onclick = () => {
+        try { localStorage.removeItem(P_PLAN); } catch (e) { /* ignore */ }
+        renderResultsOnly();
+      };
+      const ocrClrBtn = $('#ocr-clear-btn');
+      if (ocrClrBtn) ocrClrBtn.onclick = () => { clearServerInventory(); };
+      calcOut.querySelectorAll('[data-stam-opt]').forEach(chk => {
+        chk.onchange = () => {
+          state.staminaOpts[chk.dataset.stamOpt] = !!chk.checked;
+          writeJSON(P_STAM_OPTS, state.staminaOpts);
+          if (planBaseCache) refreshPlan();
+          else renderResultsOnly();
+        };
+      });
+
       calcOut.querySelectorAll('.calc-tab-btn').forEach(b => {
         b.addEventListener('click', () => {
           state.activeTab = b.dataset.tab;
@@ -1089,6 +1338,7 @@
       if (rel.credits) creditParts.push(`遗器 ${fmt(rel.credits)}`);
 
       const outHtml = `
+        ${renderOcrBar()}
         <div class="calc-dash">
           <div class="dash-card" data-dash="credits">
             <div class="dk">本次养成总信用点</div>
@@ -1098,7 +1348,7 @@
           <div class="dash-card" data-dash="stamina">
             <div class="dk">预计总开拓力</div>
             <div class="dv">${fmt(t.stamina)}</div>
-            <div class="ds">${t.stamina ? `约 ${t.days} 天（按 240/天）` : '无需额外开拓力'}</div>
+            <div class="ds">${staminaSubText(t)}</div>
           </div>
           <div class="dash-card" data-dash="runs">
             <div class="dk">刷取总次数</div>
@@ -1149,6 +1399,11 @@
 
     function render() {
       if (calcView.hidden) return;
+      if (!state.ocrSyncedOnce) {
+        state.ocrSyncedOnce = true;
+        fetchServerInventory(true);
+        startOcrPolling();
+      }
       const { cx, cy, lx, ly, c, lc } = readInputs();
       if (c && c.id !== state.lastRecCharId) {
         state.lastRecCharId = c.id;
@@ -1393,6 +1648,7 @@
       prefillChar,
       prefillLightCone,
       prefillRelic,
+      applyInventory,
       ELEM_MAP,
     };
   }
