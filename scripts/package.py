@@ -33,7 +33,7 @@ RELEASE = {
     "dirs": ["web", "starrail_data", "config"],
     "files": ["LICENSE", "VERSION", "pyproject.toml", "StarRail MagicData.exe",
               "scripts/_py.bat", "scripts/serve.bat", "scripts/serve.py",
-              "scripts/desktop.py", "scripts/self_update.py", "scripts/modules_mgr.py"],
+              "scripts/desktop.py", "scripts/self_update.py"],
     "skip": set(),
 }
 # 源码版：能重跑构建、能跑测试，不含构建产物
@@ -50,7 +50,7 @@ APP_PATCH = {
     "kind": "app-patch",
     "dirs": ["scripts", "starrail_data"],
     "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
-              "config/modules.json", "data/trace-layout.json",
+              "data/trace-layout.json",
               "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css", "web/srdata.js"],
     "skip": {"starrail_data/data"},
 }

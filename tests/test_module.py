@@ -237,59 +237,66 @@ def main():
         srv_mod.INVENTORY_PATH = orig_inv_path
         srv_mod.INVENTORY_REV[0] = orig_inv_rev
 
-    # 扩展模块管理器测试（检测 / ZIP 安装校验 / 资源解析防穿越 / 卸载）
-    import modules_mgr as mm
-    with tempfile.TemporaryDirectory() as td:
-        app_root = os.path.join(td, "StarRail-MagicData")
-        os.makedirs(os.path.join(app_root, "config"), exist_ok=True)
-        os.makedirs(os.path.join(app_root, "web"), exist_ok=True)
-        with open(os.path.join(app_root, "web", "data.json"), "w", encoding="utf-8") as f:
-            f.write("{}")
-        with open(os.path.join(app_root, "config", "modules.json"), "w", encoding="utf-8") as f:
-            json.dump({
-                "modules": [{
-                    "id": "calc", "dirName": "StarRail-Calc", "name": "养成计算器", "repo": "MingShengZouZu/StarRail-Calc",
-                    "type": "standalone-app", "requires": ["core-data"],
-                }]
-            }, f, ensure_ascii=False)
-        mods0 = mm.list_modules(app_root)
-        check("模块未安装时检测为 installed=False 且依赖就绪",
-              len(mods0) == 1 and mods0[0]["id"] == "calc" and not mods0[0]["installed"] and mods0[0]["dependenciesReady"])
-        check("未安装模块静态资源解析返回 None", mm.resolve_module_asset("calc", "calc.js", app_root) is None)
+    # 确认已完成模块管理彻底解耦（无 modules_mgr / config/modules.json 残留）
+    check("已彻底移除 modules_mgr.py 与 config/modules.json",
+          not os.path.exists(os.path.join(ROOT, "scripts", "modules_mgr.py"))
+          and not os.path.exists(os.path.join(ROOT, "config", "modules.json")))
 
-        zpath = os.path.join(td, "StarRail-Calc-1.0.0.zip")
-        with zipfile.ZipFile(zpath, "w") as zf:
-            zf.writestr("StarRail-Calc-1.0.0/module.json", json.dumps({
-                "id": "calc", "name": "养成计算器", "version": "1.0.0",
-                "entry": {"css": ["calc.css"], "js": ["calc.js"], "mount": "SRCalcView"},
-            }))
-            zf.writestr("StarRail-Calc-1.0.0/calc.js", "window.SRCalcView={};")
-            zf.writestr("StarRail-Calc-1.0.0/calc.css", ".ocr-console{}")
-        ires = mm.install_from_zip("calc", zpath, root=app_root)
-        check("模块 ZIP 安装成功并提取 version", ires["ok"] and ires["version"] == "1.0.0" and ires["files"] == 3)
-        mods1 = mm.list_modules(app_root)
-        check("安装后检测为 installed=True 且返回 entry",
-              mods1[0]["installed"] and mods1[0]["version"] == "1.0.0" and mods1[0]["entry"]["js"] == ["calc.js"])
-        check("模块静态资源解析成功且拒绝路径穿越",
-              mm.resolve_module_asset("calc", "calc.js", app_root) is not None
-              and mm.resolve_module_asset("calc", "../config/modules.json", app_root) is None)
-        ures = mm.uninstall_module("calc", root=app_root)
-        check("模块卸载成功并退回未安装状态", ures["ok"] and ures["removed"] and not mm.list_modules(app_root)[0]["installed"])
+    # StarRailHub 轻 Core 共享目录协议测试（bootstrap.json / 数据同步 / 库存迁移 / services.json）
+    from starrail_data import hub as hub_mod
+    orig_env = os.environ.get("STARRAIL_HUB_HOME")
+    orig_bp = hub_mod.bootstrap_path
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            fake_bp = os.path.join(td, "localapp", "bootstrap.json")
+            hub_mod.bootstrap_path = lambda: fake_bp
+            os.environ.pop("STARRAIL_HUB_HOME", None)
+            check("未配置 bootstrap.json 时 needs_bootstrap=True", hub_mod.needs_bootstrap() and hub_mod.get_data_root() == "")
 
-        # .git 源码仓防误覆盖与防误删保护
-        git_target = mm.install_target_dir("calc", app_root)
-        os.makedirs(os.path.join(git_target, ".git"), exist_ok=True)
-        install_blocked = False
-        try:
-            mm.install_from_zip("calc", zpath, root=app_root)
-        except RuntimeError:
-            install_blocked = True
-        uninstall_blocked = False
-        try:
-            mm.uninstall_module("calc", root=app_root)
-        except RuntimeError:
-            uninstall_blocked = True
-        check("检测到 .git 开发仓库时阻止覆盖安装与误卸载", install_blocked and uninstall_blocked and os.path.isdir(git_target))
+            chosen = os.path.join(td, "StarRailHubData")
+            saved = hub_mod.save_bootstrap(chosen)
+            check("save_bootstrap 创建标准目录树并写入门牌号",
+                  os.path.isfile(fake_bp) and hub_mod.get_data_root() == saved
+                  and os.path.isdir(hub_mod.data_dir(saved))
+                  and os.path.isdir(hub_mod.user_dir(saved))
+                  and os.path.isdir(hub_mod.logs_dir(saved)))
+
+            # STARRAIL_HUB_HOME 环境变量优先覆盖 bootstrap.json
+            env_root = os.path.join(td, "EnvOverride")
+            os.environ["STARRAIL_HUB_HOME"] = env_root
+            check("STARRAIL_HUB_HOME 优先于 bootstrap.json", hub_mod.get_data_root() == os.path.abspath(env_root))
+            os.environ.pop("STARRAIL_HUB_HOME", None)
+
+            # 旧 inventory.json 无损迁移 & 共享 data.json 同步
+            legacy_inv = os.path.join(td, "legacy_inventory.json")
+            with open(legacy_inv, "w", encoding="utf-8") as f:
+                json.dump({"schema": "test", "items": {"110111": 9}}, f)
+            check("旧 inventory.json 无损迁移至共享 user 目录",
+                  hub_mod.migrate_legacy_inventory(legacy_inv, saved)
+                  and os.path.isfile(hub_mod.inventory_path(saved))
+                  and not hub_mod.migrate_legacy_inventory(legacy_inv, saved))
+
+            src_dj = os.path.join(td, "web_data.json")
+            with open(src_dj, "w", encoding="utf-8") as f:
+                f.write('{"meta":{"test":1}}')
+            check("共享 data.json 同步且幂等",
+                  hub_mod.sync_shared_data(src_dj, saved)
+                  and os.path.isfile(os.path.join(hub_mod.data_dir(saved), "data.json"))
+                  and not hub_mod.sync_shared_data(src_dj, saved))
+
+            # services.json 注册与注销
+            check("services.json 注册并记录 url/pid/version",
+                  hub_mod.register_service("magicdata", "http://127.0.0.1:8731", "1.4.0", root=saved)
+                  and json.load(open(hub_mod.services_path(saved), encoding="utf-8"))["magicdata"]["url"] == "http://127.0.0.1:8731")
+            check("services.json 退出时正确注销本进程记录",
+                  hub_mod.unregister_service("magicdata", root=saved)
+                  and "magicdata" not in json.load(open(hub_mod.services_path(saved), encoding="utf-8")))
+    finally:
+        hub_mod.bootstrap_path = orig_bp
+        if orig_env is None:
+            os.environ.pop("STARRAIL_HUB_HOME", None)
+        else:
+            os.environ["STARRAIL_HUB_HOME"] = orig_env
 
     print("\n".join(results))
     failed = sum(1 for r in results if r.startswith("FAIL"))

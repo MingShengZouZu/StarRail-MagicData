@@ -59,9 +59,9 @@ doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: 
 check('按 Esc 关闭智库使用指南弹窗', helpModal.hidden === true);
 check('筛选按钮', cnt('#filters .chip') > 10, `chips=${cnt('#filters .chip')}`);
 check('首页显示角色计数', doc.querySelector('#home-count').textContent.includes(String(window.SR_DATA.characters.length)));
-check('角色卡片含属性徽章与右下角计算入口（无行迹按钮）',
+check('角色卡片含属性徽章且无外部计算器/行迹跳转按钮',
   !!doc.querySelector('#grid .card .card-ele')
-  && !!doc.querySelector('#grid .card .card-calc[href^="#/calc/c/"]')
+  && !doc.querySelector('#grid .card .card-calc')
   && !doc.querySelector('#grid .card a[href^="#/trace/c/"]'));
 // 属性筛选 + 重置筛选
 const thunderChip = doc.querySelector('#filters .chip[data-row="1"][data-v="雷"]');
@@ -390,13 +390,12 @@ async function traceTests() {
   window.eval(fs.readFileSync(path.join(WEB, 'trace-data.js'), 'utf8'));
   const goHash = (h) => { window.location.hash = h; window.dispatchEvent(new window.Event('hashchange')); };
 
-  // 角色详情右上角为圆形 + 按钮（悬停显示「加入养成计算器」），无独立行迹图按钮；且路线材料带图标
+  // 角色详情页保持纯图鉴布局，无外部模块跳转按钮；且路线材料带图标
   goHash('#/c/1511');
   await new Promise(r => setTimeout(r, 60));
   const detail = window.document.querySelector('#detail');
-  const heroCalc = detail.querySelector('.d-hero-calc');
   check('详情右上角不再单独显示行迹图按钮', !detail.querySelector('.d-hero a[href="#/trace/c/1511"]'));
-  check('详情右上角圆形加号按钮指向养成计算器', !!heroCalc && heroCalc.getAttribute('href') === '#/calc/c/1511' && heroCalc.textContent.includes('加入养成计算器'));
+  check('详情已彻底移除外部计算器跳转按钮', !detail.querySelector('.d-hero-calc') && !detail.querySelector('.d-to-calc'));
   check('详情保留行迹与技能 Tab 入口', !!detail.querySelector('.d-tab-btn[data-dtab="trace"]'));
   check('详情去哪儿刷材料带图标', detail.querySelectorAll('.d-mats-side .route .mats .m img.m-ico').length > 0);
   // 点击半身图打开全身立绘大图弹窗，按 Esc 关闭
@@ -594,9 +593,9 @@ async function traceTests() {
   // ---------------- 角色详情页大改回归 ----------------
   goHash('#/c/1308');
   await new Promise(r => setTimeout(r, 30));
-  check('角色详情与行迹图全部计算器入口均受 no-calc-mod 控制',
-    !!detail.querySelector('.d-hero-calc.d-to-calc')
-    && !!detail.querySelector('.recpanel a.d-to-calc[href="#/calc/c/1308"]'));
+  check('角色详情无外部计算器耦合按钮',
+    !detail.querySelector('.d-hero-calc')
+    && !detail.querySelector('.d-to-calc'));
   check('角色详情 Hero 展示真彩半身立绘与 4 格 KPI',
     !!detail.querySelector('.d-hero-art img[src*="character_preview"]')
     && detail.querySelectorAll('.d-hero-kpis .d-kpi').length === 4);
@@ -620,65 +619,16 @@ async function traceTests() {
   check('点击同命途光锥打开光锥详情弹窗', !doc.querySelector('#lc-modal').hidden);
   doc.querySelector('#lc-close').click();
 
-  // ---------------- 独立模块宿主：未安装隐藏 & 已安装独立拉起验证 ----------------
-  const domEmpty = new JSDOM(html, { url: 'http://localhost/index.html', runScripts: 'dangerously', pretendToBeVisual: true });
-  domEmpty.window.scrollTo = () => {};
-  domEmpty.window.fetch = async (url) => {
-    if (String(url) === '/api/modules') {
-      return { ok: true, json: async () => ({ ok: true, modules: [{ id: 'calc', name: '养成计算器', installed: false, repo: 'MingShengZouZu/StarRail-Calc', dependenciesReady: true, dependencies: [{ id: 'core-data', ready: true }] }] }) };
-    }
-    return { ok: false, json: async () => ({ ok: false }) };
-  };
-  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'data.js'), 'utf8'));
-  domEmpty.window.SR_UPDATE_LOG = [];
-  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'srdata.js'), 'utf8'));
-  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'trace.js'), 'utf8'));
-  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'detail.js'), 'utf8'));
-  domEmpty.window.eval(fs.readFileSync(path.join(WEB, 'app.js'), 'utf8'));
-  await new Promise(r => setTimeout(r, 30));
-  const edoc = domEmpty.window.document;
-  check('未安装 calc 模块时顶栏隐藏养成计算器入口且 body 标为 no-calc-mod',
-    edoc.querySelector('#nav-calc').hidden === true
-    && edoc.body.classList.contains('no-calc-mod'));
-  check('宿主 DOM 已彻底移除旧内嵌 #calc 区域', !edoc.querySelector('#calc'));
-  domEmpty.window.location.hash = '#/modules';
-  domEmpty.window.dispatchEvent(new domEmpty.window.Event('hashchange'));
-  await new Promise(r => setTimeout(r, 30));
-  check('模块中心展示未安装卡片与下载/本地导入按钮',
-    !edoc.querySelector('#modules').hidden
-    && !!edoc.querySelector('#modules-list #mod-install-btn')
-    && !!edoc.querySelector('#modules-list #mod-import-btn'));
-
-  // 已安装状态：顶栏显示入口，跳转 #/calc/c/1308 触发 POST /api/modules/calc/launch
-  const launchCalls = [];
-  const domInstalled = new JSDOM(html, { url: 'http://localhost/index.html', runScripts: 'dangerously', pretendToBeVisual: true });
-  domInstalled.window.scrollTo = () => {};
-  domInstalled.window.fetch = async (url, opts) => {
-    if (String(url) === '/api/modules') {
-      return { ok: true, json: async () => ({ ok: true, modules: [{ id: 'calc', name: '养成计算器', installed: true, version: '1.1.1', repo: 'MingShengZouZu/StarRail-Calc', dependenciesReady: true, dependencies: [{ id: 'core-data', ready: true }] }] }) };
-    }
-    if (String(url) === '/api/modules/calc/launch') {
-      launchCalls.push(JSON.parse((opts && opts.body) || '{}'));
-      return { ok: true, json: async () => ({ ok: true, mode: 'spawned' }) };
-    }
-    return { ok: false, json: async () => ({ ok: false }) };
-  };
-  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'data.js'), 'utf8'));
-  domInstalled.window.SR_UPDATE_LOG = [];
-  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'srdata.js'), 'utf8'));
-  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'trace.js'), 'utf8'));
-  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'detail.js'), 'utf8'));
-  domInstalled.window.eval(fs.readFileSync(path.join(WEB, 'app.js'), 'utf8'));
-  await new Promise(r => setTimeout(r, 30));
-  const idoc = domInstalled.window.document;
-  check('已安装 calc 模块时顶栏显示养成计算器入口且无 no-calc-mod',
-    idoc.querySelector('#nav-calc').hidden === false
-    && !idoc.body.classList.contains('no-calc-mod'));
-  domInstalled.window.location.hash = '#/calc/c/1308';
-  domInstalled.window.dispatchEvent(new domInstalled.window.Event('hashchange'));
-  await new Promise(r => setTimeout(r, 30));
-  check('已安装时 #/calc/c/1308 调用 POST /api/modules/calc/launch 并传递角色 ID',
-    launchCalls.length === 1 && launchCalls[0].char === '1308', JSON.stringify(launchCalls));
+  // ---------------- 模块化完全解耦校验（纯数据与图鉴宿主） ----------------
+  check('顶栏与页面 DOM 已彻底移除模块中心与养成计算器入口',
+    !doc.querySelector('#nav-modules')
+    && !doc.querySelector('#nav-calc')
+    && !doc.querySelector('#modules')
+    && !doc.querySelector('#calc')
+    && !doc.body.classList.contains('no-calc-mod'));
+  check('更新页含 StarRailHub 共享数据目录配置面板',
+    !!doc.querySelector('#hub-root-panel #hub-root-path')
+    && !!doc.querySelector('#hub-root-panel #hub-root-pick'));
 }
 
 liveTests().then(() => traceTests()).then(() => {

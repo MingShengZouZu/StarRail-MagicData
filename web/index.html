@@ -6,7 +6,7 @@
 <title>StarRail MagicData</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="no-calc-mod">
+<body>
 <header class="topbar">
   <div class="brand pywebview-drag-region">
     <span class="logo">✦</span>
@@ -19,8 +19,6 @@
     <a class="navlink on" href="#" data-view="home">角色</a>
     <a class="navlink" href="#/lightcones" data-view="lightcones">光锥</a>
     <a class="navlink" href="#/relics" data-view="relics">遗器</a>
-    <a class="navlink" href="#/calc" data-view="calc" id="nav-calc" hidden>养成计算器 ↗</a>
-    <a class="navlink" href="#/modules" data-view="modules" id="nav-modules">模块</a>
     <a class="navlink" href="#/update" data-view="update">更新<i class="nav-dot" id="nav-upd-dot" hidden aria-label="发现新版本"></i></a>
     <button type="button" class="nav-help-btn" id="help-btn" title="智库使用指南" aria-label="智库使用指南">?</button>
   </nav>
@@ -35,7 +33,7 @@
   <section id="home">
     <div class="calc-head">
       <h2>角色图鉴 <span class="badge" id="home-count"></span></h2>
-      <p class="hint">点击任意角色查看 1→80 晋阶、行迹与配装推荐；安装养成计算器模块后可一键带入规划。</p>
+      <p class="hint">点击任意角色查看 1→80 晋阶、行迹与配装推荐。</p>
     </div>
     <div class="searchbox wide">
       <input id="q" type="search" placeholder="搜索角色名 / 属性 / 命途，如：黄泉 / 雷 / 欢愉" autocomplete="off">
@@ -258,6 +256,18 @@
       <div class="vergrid" id="upd-ver"></div>
     </div>
 
+    <div class="panel" id="hub-root-panel">
+      <div class="rec-head-row">
+        <div>
+          <h3>共享数据与缓存目录 <span class="badge">StarRailHub 生态共享</span></h3>
+          <p class="hint" id="hub-root-desc">用于存放共享游戏数据、用户背包存档与 WebView2 缓存，全生态所有崩铁工具自动共用此目录。</p>
+        </div>
+        <button type="button" class="chip" id="hub-root-pick">更改目录…</button>
+      </div>
+      <div class="hub-root-box"><code id="hub-root-path">未配置（使用当前程序目录）</code></div>
+      <p class="hint" id="hub-root-msg" hidden></p>
+    </div>
+
     <div class="panel">
       <h3>数据来源与网络访问说明 <span class="badge">透明清单</span></h3>
       <p class="hint">本工具仅在点击对应更新按钮时由本机脚本发起只读 HTTPS 请求，不上传任何本地数据；「离线重建」与「仅重建行迹」完全不联网。</p>
@@ -309,14 +319,6 @@
         官方目录核对只能在本地脚本里做（浏览器调用米游社接口会被 CORS 拦掉）。
       </p>
     </details>
-  </section>
-
-  <section id="modules" hidden>
-    <div class="calc-head">
-      <h2>模块中心</h2>
-      <p class="hint">按需安装扩展模块。模块与主程序平级存放并共享本机数据底库，安装后以独立桌面窗口打开，互不干扰图鉴浏览。</p>
-    </div>
-    <div id="modules-list" class="mod-center-grid"></div>
   </section>
 </main>
 

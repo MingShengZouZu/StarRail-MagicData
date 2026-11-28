@@ -32,7 +32,6 @@ ALLOWED_EXACT = {
     "VERSION",
     "pyproject.toml",
     "README.md",
-    "config/modules.json",
     "scripts/serve.bat",
     "scripts/update.bat",
     "scripts/_py.bat",

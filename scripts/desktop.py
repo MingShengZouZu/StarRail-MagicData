@@ -34,7 +34,9 @@ if os.path.isdir(SCRIPTS_DIR) and SCRIPTS_DIR not in sys.path:
 
 import serve  # noqa: E402
 import self_update as _self_update_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
-import modules_mgr as _modules_mgr_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from starrail_data import hub as _hub_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
 
 WINDOW_TITLE = "StarRail MagicData · 星穹智库"
 DEFAULT_WIDTH = 1320
@@ -232,6 +234,123 @@ def _ensure_dotnet_remote_sources_config():
         pass
 
 
+def _prompt_first_run_data_root(hub_mod) -> str:
+    """首次启动时弹出原生引导窗，让用户选择 StarRailHub 全生态共享数据与缓存目录。
+    返回用户确认的目录路径；若用户取消关闭窗口则返回空字符串。"""
+    suggested = hub_mod.default_suggested_root(ROOT)
+    if os.name != "nt":
+        return hub_mod.save_bootstrap(suggested)
+    try:
+        import clr  # noqa: PLC0415
+        clr.AddReference("System.Windows.Forms")
+        clr.AddReference("System.Drawing")
+        import System.Windows.Forms as WinForms  # noqa: PLC0415
+        import System.Drawing as Drawing  # noqa: PLC0415
+
+        WinForms.Application.EnableVisualStyles()
+        form = WinForms.Form()
+        form.Text = "StarRailHub 首次启动引导 · 选择共享数据目录"
+        form.Size = Drawing.Size(560, 275)
+        form.StartPosition = WinForms.FormStartPosition.CenterScreen
+        form.FormBorderStyle = WinForms.FormBorderStyle.FixedDialog
+        form.MaximizeBox = False
+        form.MinimizeBox = False
+        form.BackColor = Drawing.Color.FromArgb(18, 22, 34)
+        form.ForeColor = Drawing.Color.FromArgb(236, 240, 250)
+
+        lbl_title = WinForms.Label()
+        lbl_title.Text = "✦ 选择 StarRailHub 共享数据与缓存目录"
+        lbl_title.Font = Drawing.Font("Microsoft YaHei UI", 12.0, Drawing.FontStyle.Bold)
+        lbl_title.ForeColor = Drawing.Color.FromArgb(240, 198, 116)
+        lbl_title.Location = Drawing.Point(24, 20)
+        lbl_title.Size = Drawing.Size(500, 28)
+        form.Controls.Add(lbl_title)
+
+        lbl_desc = WinForms.Label()
+        lbl_desc.Text = (
+            "用于集中存放游戏数据、用户背包存档与界面缓存（建议选择非 C 盘目录）。\n"
+            "之后安装的养成计算器、总工具箱等其他崩铁工具会自动读取此目录，无需重复设置。"
+        )
+        lbl_desc.Font = Drawing.Font("Microsoft YaHei UI", 9.0)
+        lbl_desc.ForeColor = Drawing.Color.FromArgb(165, 176, 198)
+        lbl_desc.Location = Drawing.Point(24, 54)
+        lbl_desc.Size = Drawing.Size(500, 44)
+        form.Controls.Add(lbl_desc)
+
+        txt = WinForms.TextBox()
+        txt.Text = suggested
+        txt.Font = Drawing.Font("Microsoft YaHei UI", 9.5)
+        txt.Location = Drawing.Point(24, 114)
+        txt.Size = Drawing.Size(404, 28)
+        txt.BackColor = Drawing.Color.FromArgb(28, 34, 50)
+        txt.ForeColor = Drawing.Color.FromArgb(240, 244, 255)
+        txt.BorderStyle = WinForms.BorderStyle.FixedSingle
+        form.Controls.Add(txt)
+
+        btn_browse = WinForms.Button()
+        btn_browse.Text = "浏览…"
+        btn_browse.Font = Drawing.Font("Microsoft YaHei UI", 9.0)
+        btn_browse.Location = Drawing.Point(436, 113)
+        btn_browse.Size = Drawing.Size(88, 28)
+        btn_browse.FlatStyle = WinForms.FlatStyle.Flat
+        btn_browse.BackColor = Drawing.Color.FromArgb(40, 48, 70)
+        btn_browse.ForeColor = Drawing.Color.FromArgb(230, 236, 248)
+
+        def _on_browse(sender, args):
+            dlg = WinForms.FolderBrowserDialog()
+            dlg.Description = "选择 StarRailHub 共享数据与缓存目录"
+            dlg.ShowNewFolderButton = True
+            if os.path.isdir(txt.Text.strip()):
+                dlg.SelectedPath = txt.Text.strip()
+            if dlg.ShowDialog() == WinForms.DialogResult.OK and dlg.SelectedPath:
+                txt.Text = dlg.SelectedPath
+
+        btn_browse.Click += _on_browse
+        form.Controls.Add(btn_browse)
+
+        lbl_note = WinForms.Label()
+        lbl_note.Text = "仅在 C 盘保留约 100 字节的门牌号配置 (bootstrap.json)，后续可在「更新」页随时更改。"
+        lbl_note.Font = Drawing.Font("Microsoft YaHei UI", 8.5)
+        lbl_note.ForeColor = Drawing.Color.FromArgb(130, 142, 166)
+        lbl_note.Location = Drawing.Point(24, 152)
+        lbl_note.Size = Drawing.Size(500, 24)
+        form.Controls.Add(lbl_note)
+
+        chosen = [""]
+
+        btn_ok = WinForms.Button()
+        btn_ok.Text = "确认并启动"
+        btn_ok.Font = Drawing.Font("Microsoft YaHei UI", 9.5, Drawing.FontStyle.Bold)
+        btn_ok.Location = Drawing.Point(392, 188)
+        btn_ok.Size = Drawing.Size(132, 34)
+        btn_ok.FlatStyle = WinForms.FlatStyle.Flat
+        btn_ok.BackColor = Drawing.Color.FromArgb(215, 168, 78)
+        btn_ok.ForeColor = Drawing.Color.FromArgb(20, 24, 34)
+
+        def _on_ok(sender, args):
+            val = txt.Text.strip()
+            if not val:
+                WinForms.MessageBox.Show("请先选择一个有效目录。", "提示")
+                return
+            try:
+                chosen[0] = hub_mod.save_bootstrap(val)
+                form.DialogResult = WinForms.DialogResult.OK
+                form.Close()
+            except Exception as exc:
+                WinForms.MessageBox.Show(f"无法创建目录：{exc}", "目录不可用")
+
+        btn_ok.Click += _on_ok
+        form.Controls.Add(btn_ok)
+        form.AcceptButton = btn_ok
+
+        res = form.ShowDialog()
+        if res == WinForms.DialogResult.OK and chosen[0]:
+            return chosen[0]
+        return ""
+    except Exception:
+        return hub_mod.save_bootstrap(suggested)
+
+
 def main(argv=None) -> int:
     serve._safe_stdout()
     ap = argparse.ArgumentParser(description="StarRail MagicData 独立桌面窗口")
@@ -269,6 +388,13 @@ def main(argv=None) -> int:
         )
         return serve.main()
 
+    # 首次启动引导：若尚未配置 StarRailHub 共享数据目录，先让用户选择（烟雾测试跳过）
+    hub_mod = serve._load_hub()
+    if not args.smoke_test and hub_mod.needs_bootstrap():
+        picked_root = _prompt_first_run_data_root(hub_mod)
+        if not picked_root:
+            return 0
+
     httpd, port, already_running = serve.start_server(args.port)
     if not already_running and httpd is None:
         _notify_error(
@@ -283,7 +409,9 @@ def main(argv=None) -> int:
         server_thread.start()
 
     url = f"http://127.0.0.1:{port}/?desktop=1"
-    os.makedirs(PROFILE_DIR, exist_ok=True)
+    hub_root = hub_mod.get_data_root()
+    profile_dir = hub_mod.cache_dir("magicdata", hub_root) if hub_root else PROFILE_DIR
+    os.makedirs(profile_dir, exist_ok=True)
 
     window_ref = [None]
 
@@ -315,6 +443,21 @@ def main(argv=None) -> int:
             win = window_ref[0]
             if win is not None:
                 win.destroy()
+
+        def pick_data_root(self):
+            win = window_ref[0]
+            if win is None:
+                return ""
+            try:
+                dlg_type = getattr(getattr(webview, "FileDialog", None), "FOLDER", None)
+                if dlg_type is None:
+                    dlg_type = getattr(webview, "FOLDER_DIALOG", 20)
+                res = win.create_file_dialog(dlg_type)
+                if res and len(res) > 0:
+                    return str(res[0])
+            except Exception:
+                pass
+            return ""
 
     def _restart_desktop(cur_port: int):
         """应用本体自更新后的桌面端重启钩子。"""
@@ -393,7 +536,7 @@ def main(argv=None) -> int:
         "gui": gui,
         "debug": args.debug,
         "private_mode": False,
-        "storage_path": PROFILE_DIR,
+        "storage_path": profile_dir,
     }
     if icon:
         start_kwargs["icon"] = icon
@@ -404,6 +547,10 @@ def main(argv=None) -> int:
         else:
             webview.start(**start_kwargs)
     finally:
+        try:
+            hub_mod.unregister_service("magicdata")
+        except Exception:
+            pass
         if httpd is not None:
             try:
                 httpd.shutdown()

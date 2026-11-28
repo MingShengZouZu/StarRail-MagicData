@@ -56,7 +56,6 @@
               <h3>推荐遗器与词条 <span class="badge">StarRailScore 社区评分</span></h3>
               <p class="hint">套装优先级与主副词条权重来自社区评分模型，点击任意套装可前往遗器图鉴查看详情。</p>
             </div>
-            <a class="btn small d-to-calc" href="#/calc/c/${c.id}">⚡ 带入计算器</a>
           </div>
           <div class="recgrid">
             <div class="reccol">
@@ -191,10 +190,6 @@
 
         <div class="d-hero r${c.rarity}" style="--ele:${esc(ec)}">
           ${emblem ? `<img class="d-hero-emblem" src="${iconUrl(emblem)}" alt="" aria-hidden="true" onerror="this.style.display='none'">` : ''}
-          <a class="d-hero-calc d-to-calc" href="#/calc/c/${c.id}" aria-label="加入养成计算器" title="加入养成计算器">
-            <span class="d-calc-lbl">加入养成计算器</span>
-            <i class="d-calc-plus" aria-hidden="true">+</i>
-          </a>
           <button type="button" class="d-hero-art r${c.rarity}" id="d-art-btn" title="点击查看全身立绘大图" aria-label="查看${esc(c.name)}全身立绘大图">
             <img src="${art}" alt="${esc(c.name)}" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fb}'}">
             <span class="d-art-zoom" aria-hidden="true">查看大图</span>

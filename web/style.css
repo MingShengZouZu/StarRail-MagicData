@@ -2638,185 +2638,8 @@ body.desktop-frameless .win-controls { display: inline-flex; }
   border-color: #d94452;
 }
 
-/* ---------- 扩展模块宿主：模块中心与独立入口 ---------- */
 [hidden] {
   display: none !important;
-}
-body.no-calc-mod .card-calc,
-body.no-calc-mod .lc-to-calc,
-body.no-calc-mod .relic-to-calc,
-body.no-calc-mod .d-to-calc {
-  display: none !important;
-}
-.mod-center-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 820px;
-}
-.mod-status-pill.on {
-  background: rgba(110, 231, 168, .16);
-  color: #8df3bc;
-  border-color: rgba(110, 231, 168, .38);
-}
-.mod-placeholder {
-  max-width: 780px;
-  margin: 28px auto;
-}
-.mod-card {
-  background: linear-gradient(145deg, rgba(255, 255, 255, .04), rgba(111, 200, 255, .03));
-  border: 1px dashed rgba(240, 198, 116, .36);
-  border-radius: 16px;
-  padding: 24px 26px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.mod-card-head {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-.mod-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  font-size: 22px;
-  color: var(--gold, #f0c674);
-  background: rgba(240, 198, 116, .12);
-  border: 1px solid rgba(240, 198, 116, .3);
-  flex-shrink: 0;
-}
-.mod-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.mod-title-row h2 {
-  margin: 0;
-  font-size: 20px;
-}
-.mod-status-pill {
-  font-size: 12px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: rgba(255, 166, 115, .14);
-  color: #ffb990;
-  border: 1px solid rgba(255, 166, 115, .32);
-  font-weight: 600;
-}
-.mod-desc {
-  margin: 6px 0 0;
-  color: var(--muted, #9aa4b2);
-  font-size: 13.5px;
-  line-height: 1.55;
-}
-.mod-meta-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 18px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: rgba(10, 14, 24, .45);
-  border: 1px solid rgba(255, 255, 255, .07);
-  font-size: 12.5px;
-}
-@media (max-width: 680px) {
-  .mod-meta-grid { grid-template-columns: 1fr; }
-}
-.mod-meta-grid > div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.mod-meta-grid .k {
-  color: var(--muted, #9aa4b2);
-  font-size: 11.5px;
-}
-.mod-meta-grid .v {
-  color: var(--text, #eef2ff);
-  word-break: break-all;
-}
-.mod-meta-grid a {
-  color: #8fd2ff;
-}
-.mod-deps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.mod-dep {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.mod-dep.ok {
-  background: rgba(110, 231, 168, .15);
-  color: #8df3bc;
-}
-.mod-dep.miss {
-  background: rgba(255, 118, 118, .16);
-  color: #ff9c9c;
-}
-.mod-prog-box {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(111, 200, 255, .08);
-  border: 1px solid rgba(111, 200, 255, .24);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.mod-prog-box.is-err {
-  background: rgba(255, 118, 118, .10);
-  border-color: rgba(255, 118, 118, .35);
-  color: #ffb0b0;
-}
-.mod-prog-lbl {
-  font-size: 12.5px;
-}
-.mod-prog-bar {
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .1);
-  overflow: hidden;
-}
-.mod-prog-bar > i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #f0c674, #7bd4ff);
-  transition: width .2s ease;
-}
-.mod-acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-.btn-primary {
-  padding: 9px 18px;
-  border-radius: 10px;
-  border: 1px solid rgba(240, 198, 116, .55);
-  background: linear-gradient(135deg, rgba(240, 198, 116, .26), rgba(240, 198, 116, .14));
-  color: #ffe8b3;
-  font-size: 13.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: filter .15s ease, transform .12s ease;
-}
-.btn-primary:hover:not(:disabled) {
-  filter: brightness(1.12);
-}
-.btn-primary:disabled {
-  opacity: .55;
-  cursor: not-allowed;
 }
 
 /* ---------- 大列表离屏跳过渲染（提升滚动与切页帧率） ---------- */
@@ -2831,4 +2654,15 @@ body.no-calc-mod .d-to-calc {
 .relic-card {
   content-visibility: auto;
   contain-intrinsic-size: auto 172px;
+}
+
+.hub-root-box {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(10, 14, 24, .55);
+  border: 1px solid rgba(255, 255, 255, .08);
+  font-size: 13px;
+  color: var(--text, #eef2ff);
+  word-break: break-all;
 }
