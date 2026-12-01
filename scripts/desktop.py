@@ -38,7 +38,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from starrail_data import hub as _hub_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
 
-WINDOW_TITLE = "StarRail MagicData · 星穹智库"
+WINDOW_TITLE = "StarRail MagicData · 崩铁奇妙数据库"
 DEFAULT_WIDTH = 1320
 DEFAULT_HEIGHT = 860
 MIN_SIZE = (960, 640)
@@ -368,8 +368,34 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="StarRail MagicData 独立桌面窗口")
     ap.add_argument("--port", type=int, default=8731, help="起始监听端口（默认 8731）")
     ap.add_argument("--debug", action="store_true", help="启用 WebView 开发者工具")
+    ap.add_argument("--no-gui", action="store_true", help="仅启动本地 HTTP 服务，不打开桌面窗口（供工具箱内嵌使用）")
     ap.add_argument("--smoke-test", action="store_true", help="启动验证后自动关闭窗口")
     args = ap.parse_args(argv)
+
+    if args.no_gui:
+        hub_mod = serve._load_hub()
+        httpd, port, already_running = serve.start_server(args.port)
+        if not already_running and httpd is None:
+            return 1
+        if httpd is not None:
+            server_thread = threading.Thread(target=httpd.serve_forever, name="sr-http", daemon=True)
+            server_thread.start()
+        try:
+            while True:
+                time.sleep(1.0)
+        except KeyboardInterrupt:
+            return 0
+        finally:
+            try:
+                hub_mod.unregister_service("magicdata")
+            except Exception:
+                pass
+            if httpd is not None:
+                try:
+                    httpd.shutdown()
+                    httpd.server_close()
+                except Exception:
+                    pass
 
     # 单实例前置（非 smoke-test 模式）
     if not args.smoke_test and _focus_existing_window(WINDOW_TITLE):

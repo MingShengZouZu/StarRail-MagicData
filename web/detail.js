@@ -313,6 +313,7 @@
       }
       function openPortraitModal() {
         if (!pModal) return;
+        detail.classList.remove('sr-view-enter');
         const fullSrc = iconUrl(c.portrait || c.preview || c.icon);
         const fb1 = iconUrl(c.preview || c.icon);
         const fb2 = iconUrl(c.icon);
@@ -363,12 +364,8 @@
       detail.querySelectorAll('.d-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const target = btn.dataset.dtab;
-          const apply = () => {
-            detail.querySelectorAll('.d-tab-btn').forEach(b => b.classList.toggle('on', b === btn));
-            detail.querySelectorAll('.d-tab-panel').forEach(p => { p.hidden = p.dataset.dpanel !== target; });
-          };
-          if (window.SRAnim && window.SRAnim.smoothSize) window.SRAnim.smoothSize(detail, apply);
-          else apply();
+          detail.querySelectorAll('.d-tab-btn').forEach(b => b.classList.toggle('on', b === btn));
+          detail.querySelectorAll('.d-tab-panel').forEach(p => { p.hidden = p.dataset.dpanel !== target; });
           if (target === 'trace') mountDetailTrace();
           if (target === 'cones' && window.SRAnim && window.SRAnim.stagger) {
             window.SRAnim.stagger(detail.querySelector('[data-dpanel="cones"]'), '.dlc-card', 14, 220);
@@ -379,13 +376,8 @@
       detail.querySelectorAll('[data-mmode]').forEach(btn => {
         btn.addEventListener('click', () => {
           const mode = btn.dataset.mmode;
-          const matsMain = detail.querySelector('.d-mats-main');
-          const apply = () => {
-            detail.querySelectorAll('[data-mmode]').forEach(b => b.classList.toggle('on', b === btn));
-            detail.querySelectorAll('[data-mview]').forEach(v => { v.hidden = v.dataset.mview !== mode; });
-          };
-          if (window.SRAnim && window.SRAnim.smoothSize && matsMain) window.SRAnim.smoothSize(matsMain, apply);
-          else apply();
+          detail.querySelectorAll('[data-mmode]').forEach(b => b.classList.toggle('on', b === btn));
+          detail.querySelectorAll('[data-mview]').forEach(v => { v.hidden = v.dataset.mview !== mode; });
           if (window.SRAnim && window.SRAnim.stagger) {
             window.SRAnim.stagger(detail.querySelector(`[data-mview="${mode}"]`), '.mat', 14, 200);
           }

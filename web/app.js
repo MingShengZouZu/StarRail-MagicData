@@ -58,9 +58,18 @@
     }
     function enter(el) {
       if (!el || reduced()) return;
+      if (el._srEnterTimer) { clearTimeout(el._srEnterTimer); el._srEnterTimer = null; }
       el.classList.remove('sr-view-enter');
       void el.offsetWidth;
       el.classList.add('sr-view-enter');
+      const cleanup = () => {
+        el.classList.remove('sr-view-enter');
+        el.removeEventListener('animationend', onEnd);
+        if (el._srEnterTimer) { clearTimeout(el._srEnterTimer); el._srEnterTimer = null; }
+      };
+      const onEnd = (ev) => { if (ev.target === el) cleanup(); };
+      el.addEventListener('animationend', onEnd);
+      el._srEnterTimer = setTimeout(cleanup, 320);
     }
     function bump(el) {
       if (!el || reduced()) return;
@@ -168,12 +177,11 @@
     if (homeCount) homeCount.textContent = list.length === chars.length ? `共 ${chars.length} 名` : `${list.length} / ${chars.length} 名`;
     if (homeMeta) homeMeta.hidden = !hasFilter;
     if (homeReset) homeReset.hidden = !hasFilter;
-    SRAnim.smoothSize(grid, () => {
-      grid.innerHTML = list.map(c => {
-        const ec = eleDisplayColor(c.element, c.elementColor);
-        const art = iconUrl(c.preview || c.icon);
-        const fb = iconUrl(c.icon);
-        return `
+    grid.innerHTML = list.map(c => {
+      const ec = eleDisplayColor(c.element, c.elementColor);
+      const art = iconUrl(c.preview || c.icon);
+      const fb = iconUrl(c.icon);
+      return `
         <div class="card r${c.rarity}" data-id="${c.id}">
           <img class="card-art" src="${art}" alt="${esc(c.name)}" loading="lazy" decoding="async" onerror="if(this.dataset.fb){this.style.visibility='hidden'}else{this.dataset.fb='1';this.src='${fb}'}">
           <div class="card-badges">
@@ -185,8 +193,7 @@
             <div class="meta"><span class="stars">${star(c.rarity)}</span><span class="c-path-txt">${esc(c.path)}</span></div>
           </div>
         </div>`;
-      }).join('');
-    });
+    }).join('');
     SRAnim.stagger(grid, '.card', 14, 220);
     empty.hidden = list.length > 0;
   }
@@ -1164,8 +1171,7 @@
     if ((!relicKindFilter || relicKindFilter === '位面饰品') && ornament.length) {
       groups.push({ title: '位面饰品', sub: '内圈 · 2件套', list: ornament });
     }
-    SRAnim.smoothSize(relicGrid, () => {
-      relicGrid.innerHTML = groups.map(g => `
+    relicGrid.innerHTML = groups.map(g => `
         <section class="relic-group">
           <div class="relic-group-head">
             <h3>${g.title}</h3>
@@ -1174,7 +1180,6 @@
           </div>
           <div class="relic-grid">${g.list.map(r => relicCard(r, idx.get(r.id) || [])).join('')}</div>
         </section>`).join('');
-    });
     SRAnim.stagger(relicGrid, '.relic-card', 14, 220);
     relicEmpty.hidden = groups.length > 0;
   }
@@ -1285,9 +1290,7 @@
         || (lc.desc || '').toLowerCase().includes(kw);
     });
     if (lcCount) lcCount.textContent = list.length === cones.length ? `共 ${cones.length} 张` : `${list.length} / ${cones.length} 张`;
-    SRAnim.smoothSize(lcGrid, () => {
-      lcGrid.innerHTML = list.map(lcCard).join('');
-    });
+    lcGrid.innerHTML = list.map(lcCard).join('');
     SRAnim.stagger(lcGrid, '.lc-card', 14, 220);
     if (lcEmpty) lcEmpty.hidden = list.length > 0;
   }
@@ -1349,7 +1352,7 @@
         </div>
         ${rankCount ? `<div class="lc-ranks"><span class="k">叠影</span>${Array.from({ length: rankCount }, (_, i) =>
           `<button type="button" class="lc-rank-btn${i === rankIdx ? ' on' : ''}" data-rank="${i}">${i + 1} 阶</button>`).join('')}</div>` : ''}
-        ${sk && sk.desc ? `<div class="lc-modal-skill"><div class="sk-t">${esc(sk.name || '光锥技能')}</div><div>${fmtLcSkillHtml(sk, rankIdx)}</div></div>` : ''}
+        ${sk && sk.desc ? `<div class="lc-modal-skill"><div class="sk-t">${esc(sk.name || '光锥技能')}</div><div class="sk-body">${fmtLcSkillHtml(sk, rankIdx)}</div></div>` : ''}
         ${mats.length ? `<div class="lc-modal-mats">${mats.map(m =>
           `<span class="lc-modal-mat"><img src="${iconUrl(m.it.icon)}" alt=""><span>${esc(m.it.name)}</span><b>×${fmt(m.count)}</b></span>`).join('')}</div>` : ''}
         ${lc.desc ? `<p class="lc-modal-desc">${esc(lc.desc)}</p>` : ''}
@@ -1359,8 +1362,17 @@
     if (cls) cls.onclick = closeLcModal;
     const artBtn = lcModal.querySelector('#lc-modal-art-btn');
     if (artBtn) artBtn.onclick = () => openLcArtModal(lc);
-    lcModal.querySelectorAll('.lc-rank-btn').forEach(b => {
-      b.onclick = () => openLcModal(lc, Number(b.dataset.rank) || 0);
+    const rankBtns = lcModal.querySelectorAll('.lc-rank-btn');
+    const skBody = lcModal.querySelector('.lc-modal-skill .sk-body');
+    rankBtns.forEach(b => {
+      b.onclick = () => {
+        const nextRank = Number(b.dataset.rank) || 0;
+        rankBtns.forEach(btn => btn.classList.toggle('on', btn === b));
+        if (sk && sk.desc && skBody) {
+          skBody.innerHTML = fmtLcSkillHtml(sk, nextRank);
+          skBody.querySelectorAll('.lc-val').forEach(v => SRAnim.bump(v));
+        }
+      };
     });
   }
 

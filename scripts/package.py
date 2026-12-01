@@ -114,16 +114,16 @@ def sync_package_data():
 VERIFY_PY = r'''# -*- coding: utf-8 -*-
 """发行包自检：校验 manifest 里的每个文件、数量与关键数值。
 
-    python verify.py            # 在解压目录里运行
-    python verify.py --root .   # 指定根目录
-    python verify.py --ignore-generated   # 重建过数据后跳过生成物哈希
+    python scripts/verify.py            # 在解压目录里运行
+    python scripts/verify.py --root .   # 指定根目录
+    python scripts/verify.py --ignore-generated   # 重建过数据后跳过生成物哈希
 """
 import hashlib
 import json
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def sha256(path):
@@ -161,7 +161,7 @@ def main(argv):
     for base, _dirs, files in os.walk(root):
         for name in files:
             rel = os.path.relpath(os.path.join(base, name), root).replace(os.sep, "/")
-            if rel not in listed and rel not in ("manifest.json", "verify.py"):
+            if rel not in listed and rel not in ("manifest.json", "scripts/verify.py"):
                 extra.append(rel)
 
     with open(os.path.join(root, "web", "data.json"), encoding="utf-8") as f:
@@ -210,7 +210,7 @@ RELEASE_README = '''# StarRailData 发行版 {version}
 
 1. 解压到任意目录（路径含中文也行）。
 2. 装 Python 3.9+（仅为了本机服务与 Python 包；只想看页面可跳过）。
-3. `python verify.py` → 看到 `OK StarRailData v{version} …` 即完整。
+3. `python scripts/verify.py` → 看到 `OK StarRailData v{version} …` 即完整。
 4. 直接双击 `StarRail MagicData.exe` 打开无边框独立桌面窗口（免 Python 环境）；或运行 `scripts/serve.bat` 在浏览器打开，或直接双击 `web/index.html`。
 
 > 发行版是只读的：页面「更新」按钮会提示“发行版不含构建脚本”，联网重建请用源码版。
@@ -225,7 +225,7 @@ RELEASE_README = '''# StarRailData 发行版 {version}
 | `web/srdata.js` | JS SDK（UMD）：浏览器 `window.SRData`、Node `require` |
 | `starrail_data/` | Python 包（自带 data.json） |
 | `scripts/serve.bat`、`scripts/serve.py` | 本机静态服务（循环访问、单实例保护） |
-| `verify.py`、`manifest.json` | 完整性校验与文件清单 |
+| `scripts/verify.py`、`manifest.json` | 完整性校验与文件清单 |
 
 ## 作为模块
 
@@ -316,10 +316,12 @@ def build(target, version, no_zip=False):
             f.write(readme)
         entries.append({"path": "README.md", "size": os.path.getsize(os.path.join(stage, "README.md")),
                         "sha256": sha256(os.path.join(stage, "README.md"))})
-        with open(os.path.join(stage, "verify.py"), "w", encoding="utf-8", newline="\n") as f:
+        verify_dst = os.path.join(stage, "scripts", "verify.py")
+        os.makedirs(os.path.dirname(verify_dst), exist_ok=True)
+        with open(verify_dst, "w", encoding="utf-8", newline="\n") as f:
             f.write(VERIFY_PY)
-        entries.append({"path": "verify.py", "size": os.path.getsize(os.path.join(stage, "verify.py")),
-                        "sha256": sha256(os.path.join(stage, "verify.py"))})
+        entries.append({"path": "scripts/verify.py", "size": os.path.getsize(verify_dst),
+                        "sha256": sha256(verify_dst)})
         install = INSTALL_MD_RELEASE
     else:
         install = INSTALL_MD_SRC
@@ -340,7 +342,7 @@ def build(target, version, no_zip=False):
         "entrypoints": (
             {"desktop": "StarRail MagicData.exe", "web": "web/index.html",
              "server": "scripts/serve.bat", "python": "import starrail_data",
-             "cli": "python -m starrail_data", "data": "web/data.json", "verify": "python verify.py"}
+             "cli": "python -m starrail_data", "data": "web/data.json", "verify": "python scripts/verify.py"}
             if target == "release" else
             {"desktop": "python scripts/desktop.py", "build": "python scripts/build.py --offline",
              "update": "python scripts/update.py", "validate": "python scripts/validate.py",
