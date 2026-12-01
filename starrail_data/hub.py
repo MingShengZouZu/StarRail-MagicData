@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """StarRailHub 生态共享数据目录与轻 Core 定位器。
 
-遵循 docs/ECOSYSTEM-SPEC.md 规范：
+遵循 docs/CONTRACT.md（StarRailHub v2.0 生态契约）规范：
 1. 环境变量 STARRAIL_HUB_HOME（最高优先级，用于开发/测试隔离）
 2. C 盘门牌号指针 %LOCALAPPDATA%\\StarRailHub\\bootstrap.json（~100 B）
 3. 未配置时返回 None，由桌面端触发首次引导选目录，或由无头模式回退程序目录。
