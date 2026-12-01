@@ -11,6 +11,28 @@ const fs = require('fs');
 const path = require('path');
 
 const WEB = path.join(__dirname, '..', 'web');
+function resolveCoreDataDir() {
+  if (process.env.STARRAIL_DATA_DIR && fs.existsSync(path.join(process.env.STARRAIL_DATA_DIR, 'data.js'))) {
+    return process.env.STARRAIL_DATA_DIR;
+  }
+  if (process.env.STARRAIL_HUB_HOME) {
+    const d = path.join(process.env.STARRAIL_HUB_HOME, 'data');
+    if (fs.existsSync(path.join(d, 'data.js'))) return d;
+  }
+  const localApp = process.env.LOCALAPPDATA || '';
+  if (localApp) {
+    const bp = path.join(localApp, 'StarRailHub', 'bootstrap.json');
+    if (fs.existsSync(bp)) {
+      try {
+        const cfg = JSON.parse(fs.readFileSync(bp, 'utf8'));
+        const d = cfg && cfg.dataRoot ? path.join(cfg.dataRoot, 'data') : '';
+        if (d && fs.existsSync(path.join(d, 'data.js'))) return d;
+      } catch (_) {}
+    }
+  }
+  return WEB;
+}
+const CORE_DATA = resolveCoreDataDir();
 const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
 
 const dom = new JSDOM(html, {
@@ -20,14 +42,9 @@ const dom = new JSDOM(html, {
 });
 const { window } = dom;
 window.scrollTo = () => {};
-window.eval(fs.readFileSync(path.join(WEB, 'data.js'), 'utf8'));
-const updateLogPath = path.join(WEB, 'update-log.js');
-if (fs.existsSync(updateLogPath)) {
-  window.eval(fs.readFileSync(updateLogPath, 'utf8'));
-} else {
-  window.SR_UPDATE_LOG = [];
-}
-window.eval(fs.readFileSync(path.join(WEB, 'srdata.js'), 'utf8'));
+window.eval(fs.readFileSync(path.join(CORE_DATA, 'data.js'), 'utf8'));
+window.SR_UPDATE_LOG = [];
+window.eval(fs.readFileSync(path.join(CORE_DATA, 'srdata.js'), 'utf8'));
 window.eval(fs.readFileSync(path.join(WEB, 'trace.js'), 'utf8'));
 window.eval(fs.readFileSync(path.join(WEB, 'detail.js'), 'utf8'));
 window.eval(fs.readFileSync(path.join(WEB, 'app.js'), 'utf8'));
@@ -192,15 +209,15 @@ check('SRData 材料带来源', r.character.mats.every(m => m.sources.length > 0
 const relExp = SR.relicExp(0, 15, 6);
 check('SRData.relicExp 6件+0→+15 精确为 456,000 经验', relExp.exp === 456000 && relExp.crystals === 456 && relExp.credits === 456000);
 
-// ---------------- 图标本地化 ----------------
+// ---------------- 图标本地化（来自 StarRailCore 数据目录） ----------------
 const fsx = require('fs');
 const pathx = require('path');
 check('iconBase 指向本地', D.meta.iconBase === 'assets/', D.meta.iconBase);
-const hasLocalIcons = fsx.existsSync(pathx.join(__dirname, '..', 'web', 'assets', 'icon'));
+const hasLocalIcons = fsx.existsSync(pathx.join(CORE_DATA, 'assets', 'icon'));
 if (hasLocalIcons || !process.env.CI) {
   const sample = [D.characters[0].icon, Object.values(D.items)[0].icon, D.lightCones[0].icon];
-  const localOk = sample.every(rel => rel && fsx.existsSync(pathx.join(__dirname, '..', 'web', 'assets', rel.replace(/\//g, pathx.sep))));
-  check('图标文件已落盘', localOk, sample.join(' '));
+  const localOk = sample.every(rel => rel && fsx.existsSync(pathx.join(CORE_DATA, 'assets', rel.replace(/\//g, pathx.sep))));
+  check('图标文件已在 StarRailCore 目录落盘', localOk, sample.join(' '));
 }
 check('页面图片用本地路径', !doc.querySelector('#grid .card img').getAttribute('src').startsWith('http'));
 
@@ -242,7 +259,7 @@ check('再按 Esc 关闭光锥详情弹窗', lcModal.hidden === true);
 lcq.value = '';
 lcq.dispatchEvent(new window.Event('input'));
 
-// ---------------- 更新入口 ----------------
+// ---------------- 更新入口（纯前端解耦版：本体更新 + StarRailCore 状态） ----------------
 check('导航有"更新"入口', !!doc.querySelector('.navlink[data-view="update"]'));
 check('页脚有"更新 / 版本"链接', !!doc.querySelector('.upd-link'));
 window.location.hash = '#/update';
@@ -252,40 +269,9 @@ const updVer = doc.querySelector('#upd-ver');
 check('更新页可打开', upd && !upd.hidden);
 check('更新页显示版本', updVer.textContent.includes(D.meta.generatedAt));
 check('更新页显示数量', updVer.textContent.includes('94') && updVer.textContent.includes('172'));
-check('更新页有命令与复制', !!doc.querySelector('#upd-copy') && doc.querySelector('.cmd code').textContent.includes('update.py'));
-check('更新日志已加载', Array.isArray(window.SR_UPDATE_LOG));
-check('更新页渲染日志区', doc.querySelector('#upd-log').innerHTML.length > 0);
-check('更新日志默认折叠（≤4 条 + 展开按钮）', doc.querySelectorAll('#upd-log .logitem').length <= 4);
-
-// ---------------- 更新按钮（模拟本机服务） ----------------
-const updRunBtn = doc.querySelector('#upd-run');
-const updChkBtn = doc.querySelector('#upd-check');
-const updOffBtn = doc.querySelector('#upd-offline');
-const updLive = doc.querySelector('#upd-live');
-const updOut = doc.querySelector('#upd-out');
-check('更新按钮齐全', !!(updRunBtn && updChkBtn && updOffBtn));
-check('无服务时按钮禁用', updChkBtn.disabled === true);
-
-let posted = null;
-window.fetch = async (url, opts = {}) => {
-  if (String(url).endsWith('/status')) {
-    return { ok: true, json: async () => ({ ok: true, generatedAt: D.meta.generatedAt, counts: { characters: 94, lightCones: 172, items: 139 }, log: [] }) };
-  }
-  posted = JSON.parse(opts.body || '{}');
-  return { ok: true, json: async () => ({ ok: true, code: 0, seconds: 0.3, output: '\u76ee\u5f55\u4e00\u81f4\uff0c\u65e0\u9700\u66f4\u65b0\u3002',
-    result: { issues: { characters_missing: [], lightCones_missing: [], characters_extra: [], official_counts: { characters: 89, lightCones: 172 } } } }) };
-};
+check('更新页已移除本地爬虫构建面板', !doc.querySelector('#upd-run') && !doc.querySelector('#upd-cmd'));
 
 async function liveTests() {
-  updChkBtn.disabled = false;
-  updChkBtn.click();
-  await new Promise(r => setTimeout(r, 80));
-  check('按钮发起检查请求', posted && posted.mode === 'check', JSON.stringify(posted));
-  check('输出无 __JSON__ 泄漏', !updOut.textContent.includes('__JSON__'));
-  check('输出无乱码', !/[\ufffd]/.test(updOut.textContent));
-  check('检查后提示目录一致', updLive.textContent.includes('目录一致'), updLive.textContent);
-  check('检查后三个更新按钮全部恢复可用', !updRunBtn.disabled && !updOffBtn.disabled && !updChkBtn.disabled);
-
   // 全局 / 快捷键不抢占其他输入框焦点
   window.location.hash = '#/relics';
   window.dispatchEvent(new window.Event('hashchange'));
@@ -293,67 +279,9 @@ async function liveTests() {
   doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
   check('在输入框按 / 不抢占焦点', doc.activeElement === rq);
 
-  // 忙碌：另一个窗口正在更新 → 409
-  window.fetch = async () => ({ status: 409, ok: false, json: async () => ({
-    ok: false, busy: true, output: '\u5df2\u6709\u66f4\u65b0\u5728\u8fd0\u884c\uff08\u53e6\u4e00\u4e2a\u7a97\u53e3\u6216\u8bf7\u6c42\uff09\uff0c\u8bf7\u7b49\u5b83\u7ed3\u675f\u540e\u518d\u8bd5\u3002' }) });
-  updChkBtn.disabled = false;
-  updChkBtn.click();
-  await new Promise(r => setTimeout(r, 60));
-  check('忙碌时按钮禁用', updChkBtn.disabled === true);
-  check('忙碌时给出提示', updLive.textContent.includes('正在更新中'), updLive.textContent);
-  check('忙碌时输出说明', updOut.textContent.includes('已有更新在运行'));
-
-  // 检查发现官方新增（exit code 2, ok: false）→ 显示差异卡片与缺失角色标签
-  window.fetch = async (url, opts = {}) => {
-    if (String(url).endsWith('/status')) return { ok: true, json: async () => ({ ok: true, generatedAt: D.meta.generatedAt, log: [] }) };
-    if (String(url).endsWith('/progress')) return { ok: false };
-    posted = JSON.parse(opts.body || '{}');
-    return { ok: true, json: async () => ({ ok: false, code: 2, seconds: 0.5, output: '发现 1 个官方实体不在本地',
-      result: { ok: false, issues: { characters_missing: ['测试新角色'], lightCones_missing: [], official_counts: { characters: 90, lightCones: 172 } } } }) };
-  };
-  updChkBtn.disabled = false;
-  updChkBtn.click();
-  await new Promise(r => setTimeout(r, 60));
-  const updDiff = doc.querySelector('#upd-diff');
-  check('检查发现缺失时渲染差异卡片', updDiff && !updDiff.hidden && updDiff.textContent.includes('测试新角色') && !!doc.querySelector('#upd-diff-go'));
-  check('检查发现缺失时状态栏正确提示', updLive.textContent.includes('1 项本地缺失'), updLive.textContent);
-
-  // 仅重建行迹 + 跳过图标选项
-  const updTraceBtn = doc.querySelector('#upd-trace');
-  const updNoIconsCb = doc.querySelector('#upd-no-icons');
-  const updReloadBtn = doc.querySelector('#upd-reload');
-  window.fetch = async (url, opts = {}) => {
-    if (String(url).endsWith('/status')) return { ok: true, json: async () => ({ ok: true, generatedAt: D.meta.generatedAt, log: [] }) };
-    if (String(url).endsWith('/progress')) return { ok: false };
-    posted = JSON.parse(opts.body || '{}');
-    return { ok: true, json: async () => ({ ok: true, code: 0, seconds: 0.4, output: '完成：web/trace-data.js 已更新。',
-      result: { ok: true, logEntry: { at: '2099-01-01 00:00:00', mode: 'trace', before: { characters: 94, lightCones: 172, items: 139 }, after: { characters: 94, lightCones: 172, items: 139 }, changes: {}, validate: '行迹局部重建' } } }) };
-  };
-  updTraceBtn.disabled = false;
-  updTraceBtn.click();
-  await new Promise(r => setTimeout(r, 60));
-  check('仅重建行迹按钮发起 trace 请求', posted && posted.mode === 'trace', JSON.stringify(posted));
-  check('更新完成后显示一键刷新按钮', updReloadBtn && !updReloadBtn.hidden);
-  updNoIconsCb.checked = true;
-  updOffBtn.disabled = false;
-  updOffBtn.click();
-  await new Promise(r => setTimeout(r, 60));
-  check('勾选跳过图标时传递 noIcons: true', posted && posted.mode === 'offline' && posted.noIcons === true, JSON.stringify(posted));
-
-  // 同步遗器选项 + 上游 StarRailRes 时间差提示 + 中止/子进度条 DOM
-  const updWithRelicsCb = doc.querySelector('#upd-with-relics');
-  check('更新页含中止按钮、同步遗器勾选与素材子进度条',
-    !!doc.querySelector('#upd-cancel') && !!updWithRelicsCb && !!doc.querySelector('#upd-subbar'));
-  updNoIconsCb.checked = false;
-  updWithRelicsCb.checked = true;
-  updRunBtn.disabled = false;
-  updRunBtn.click();
-  await new Promise(r => setTimeout(r, 60));
-  check('勾选同步遗器时传递 withRelics: true', posted && posted.mode === 'full' && posted.withRelics === true, JSON.stringify(posted));
-  check('此前检查有缺失且在线更新未新增时提示上游仓库时间差',
-    updLive.textContent.includes('上游 StarRailRes 仓库尚未同步'), updLive.textContent);
-
   // 应用本体更新面板（GitHub Releases 版本对比 + 更新说明 + 历史版本 + 导航红点）
+  window.location.hash = '#/update';
+  window.dispatchEvent(new window.Event('hashchange'));
   const appCheckBtn = doc.querySelector('#app-upd-check');
   const appGoBtn = doc.querySelector('#app-upd-go');
   const appVerDiff = doc.querySelector('#app-ver-diff');
@@ -387,7 +315,7 @@ async function liveTests() {
 }
 
 async function traceTests() {
-  window.eval(fs.readFileSync(path.join(WEB, 'trace-data.js'), 'utf8'));
+  window.eval(fs.readFileSync(path.join(CORE_DATA, 'trace-data.js'), 'utf8'));
   const goHash = (h) => { window.location.hash = h; window.dispatchEvent(new window.Event('hashchange')); };
 
   // 角色详情页保持纯图鉴布局，无外部模块跳转按钮；且路线材料带图标
@@ -525,7 +453,7 @@ async function traceTests() {
     const c = g && g.querySelector('circle');
     return c ? [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))] : null;
   };
-  const elationP1 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'trace-layout.json'), 'utf8')).paths.Elation.anchors.Point01;
+  const elationP1 = [413, 225];
   check('火花也走欢愉命途模板（普攻坐标同阿哈）',
     JSON.stringify(pos(tr2, '1501001')) === JSON.stringify(elationP1), JSON.stringify(pos(tr2, '1501001')));
   check('火花模板节点数 19', tr2.querySelectorAll('.tr-node').length === 19, tr2.querySelectorAll('.tr-node').length);

@@ -65,6 +65,83 @@ def data_dir(root: str) -> str:
     return os.path.join(root, "data")
 
 
+def get_core_data_dir() -> str:
+    """解析 StarRailCore 共享数据目录（<dataRoot>/data）。
+
+    优先级：
+    1. 环境变量 STARRAIL_DATA_DIR（直接指定数据目录）
+    2. 环境变量 STARRAIL_HUB_HOME / bootstrap.json → <dataRoot>/data
+    3. 均未配置时返回空字符串
+    """
+    env_data = (os.environ.get("STARRAIL_DATA_DIR") or "").strip()
+    if env_data:
+        return os.path.abspath(os.path.expanduser(env_data))
+    dr = get_data_root()
+    return data_dir(dr) if dr else ""
+
+
+def _dir_has_files(path: str) -> bool:
+    if not os.path.isdir(path):
+        return False
+    try:
+        for _base, _dirs, files in os.walk(path):
+            if files:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def inspect_core_packs(core_dir: str = "") -> dict:
+    """检测 <dataRoot>/data 下 StarRailCore 三层数据包与 manifest.json 状态。"""
+    dd = os.path.abspath(os.path.expanduser(core_dir)) if core_dir else get_core_data_dir()
+    manifest = None
+    if dd:
+        mp = os.path.join(dd, "manifest.json")
+        if os.path.isfile(mp):
+            try:
+                with open(mp, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    manifest = loaded
+            except Exception:
+                manifest = None
+    core_meta = bool(
+        dd
+        and os.path.isfile(os.path.join(dd, "data.json"))
+        and os.path.isfile(os.path.join(dd, "data.js"))
+    )
+    icons_common = bool(
+        dd
+        and (
+            _dir_has_files(os.path.join(dd, "assets", "icon", "character"))
+            or _dir_has_files(os.path.join(dd, "assets", "icon", "item"))
+        )
+    )
+    art_hd = bool(
+        dd
+        and (
+            _dir_has_files(os.path.join(dd, "assets", "image", "character_portrait"))
+            or _dir_has_files(os.path.join(dd, "assets", "image", "character_preview"))
+        )
+    )
+    return {
+        "dataDir": dd,
+        "manifest": {
+            "schema": manifest.get("schema", ""),
+            "version": manifest.get("version", ""),
+            "gameVersion": manifest.get("gameVersion", ""),
+            "updatedAt": manifest.get("updatedAt", ""),
+        } if manifest else None,
+        "packs": {
+            "core-meta": core_meta,
+            "icons-common": icons_common,
+            "art-hd": art_hd,
+        },
+        "ready": core_meta,
+    }
+
+
 def user_dir(root: str) -> str:
     return os.path.join(root, "user")
 

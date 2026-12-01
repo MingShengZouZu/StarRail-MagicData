@@ -33,14 +33,12 @@ ALLOWED_EXACT = {
     "pyproject.toml",
     "README.md",
     "scripts/serve.bat",
-    "scripts/update.bat",
     "scripts/_py.bat",
     "web/index.html",
     "web/style.css",
     "web/app.js",
     "web/detail.js",
     "web/trace.js",
-    "web/srdata.js",
 }
 
 

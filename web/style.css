@@ -2694,6 +2694,77 @@ body.desktop-frameless .win-controls { display: inline-flex; }
   color: var(--text, #eef2ff);
   word-break: break-all;
 }
+.hub-packs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.hub-pack-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(14, 18, 30, .72);
+  color: var(--fg2);
+}
+.hub-pack-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.hub-pack-pill.ok {
+  border-color: rgba(108, 187, 138, .42);
+  color: #cfeeda;
+}
+.hub-pack-pill.ok i {
+  background: #6cbb8a;
+  box-shadow: 0 0 8px rgba(108, 187, 138, .6);
+}
+.hub-pack-pill.miss {
+  border-color: rgba(240, 184, 104, .38);
+  color: #f6d59e;
+}
+.hub-pack-pill.miss i {
+  background: #f0b868;
+}
+.hub-pack-pill.mf {
+  border-color: rgba(228, 195, 120, .32);
+  color: var(--gold-hi);
+}
+.core-art-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(240, 184, 104, .09);
+  border: 1px solid rgba(240, 184, 104, .32);
+  color: #f4dcad;
+  font-size: 12.5px;
+}
+.core-missing-card {
+  max-width: 680px;
+  margin: 48px auto;
+  padding: 24px 26px;
+}
+.core-missing-card h2 {
+  margin: 0 0 8px;
+  color: var(--gold-hi);
+}
+.core-miss-steps {
+  margin: 14px 0 18px;
+  padding-left: 20px;
+  color: var(--fg2);
+  font-size: 13.5px;
+  line-height: 1.75;
+}
 
 /* ========== 布局防抖加固与星穹 GPU 合成动效 ========== */
 .traceaside {

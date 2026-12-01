@@ -57,6 +57,10 @@ if(new URLSearchParams(location.search).get('embedded')==='1'||window.self!==win
         <button type="button" class="guide-close" id="guide-close" aria-label="不再提示" title="关闭提示">×</button>
       </span>
     </div>
+    <div class="core-art-banner" id="core-art-banner" hidden>
+      <span>✦ 当前未安装高清立绘包（<code>art-hd</code>），已自动使用图标占位；可在 StarRail-Toolbox 中按需下载高清立绘包。</span>
+      <button type="button" class="guide-close" id="core-art-close" aria-label="关闭提示" title="关闭提示">×</button>
+    </div>
     <div class="home-bar">
       <div class="filters" id="filters"></div>
       <div class="home-meta" id="home-meta" hidden>
@@ -200,134 +204,40 @@ if(new URLSearchParams(location.search).get('embedded')==='1'||window.self!==win
       </details>
     </div>
 
-    <div class="panel upd-hero">
-      <div class="app-upd-head">
-        <h3>游戏数据更新 <span class="badge">角色 · 光锥 · 行迹 · 遗器</span></h3>
-      </div>
-      <div class="upd-status-bar">
-        <span class="upd-dot off" id="upd-dot" aria-hidden="true"></span>
-        <span class="upd-live-txt" id="upd-live">检测本机更新服务…</span>
-        <span class="upd-timer" id="upd-timer" hidden>0.0s</span>
-        <button class="btn danger sm" id="upd-cancel" hidden>中止</button>
-        <button class="btn primary sm" id="upd-reload" hidden>刷新载入新数据</button>
-      </div>
-
-      <div class="upd-actions">
-        <button class="btn primary" id="upd-run" disabled>立即更新</button>
-        <button class="btn" id="upd-check" disabled>检查更新</button>
-        <button class="btn ghost" id="upd-offline" disabled>离线重建</button>
-        <button class="btn ghost" id="upd-trace" disabled>仅重建行迹</button>
-        <label class="upd-opt" title="跳过图标下载与压缩，加快重建速度">
-          <input type="checkbox" id="upd-no-icons">
-          <span>跳过图标</span>
-        </label>
-        <label class="upd-opt" title="在线更新时同步拉取维基遗器套装效果">
-          <input type="checkbox" id="upd-with-relics">
-          <span>同步遗器</span>
-        </label>
-      </div>
-
-      <div class="upd-steps" id="upd-steps" hidden>
-        <div class="upd-step" data-step="1"><i>1</i><span>重建数据</span></div>
-        <div class="upd-step" data-step="2"><i>2</i><span>数据自检</span></div>
-        <div class="upd-step" data-step="3"><i>3</i><span>写入日志</span></div>
-      </div>
-
-      <div class="upd-subbar" id="upd-subbar" hidden>
-        <div class="upd-subbar-head">
-          <span id="upd-sub-lbl">下载素材</span>
-          <b id="upd-sub-pct">0%</b>
-        </div>
-        <div class="upd-subbar-track"><i id="upd-sub-fill"></i></div>
-      </div>
-
-      <div class="upd-diff" id="upd-diff" hidden></div>
-
-      <div class="upd-console" id="upd-console" hidden>
-        <div class="upd-console-head">
-          <span id="upd-out-title">执行输出</span>
-          <div class="upd-console-acts">
-            <button type="button" class="chip" id="upd-out-copy">复制日志</button>
-            <button type="button" class="chip" id="upd-out-close">收起</button>
-          </div>
-        </div>
-        <pre class="upd-out" id="upd-out" hidden></pre>
-      </div>
-
-      <p class="hint upd-help" id="upd-help">
-        按钮经本机服务 <code>scripts/serve.py</code> 调用 <code>scripts/update.py</code>；
-        双击 <b>serve.bat</b> 启动后访问 <code>http://127.0.0.1:8731</code> 即可点亮。
-      </p>
-    </div>
-
-    <div class="panel">
-      <h3>当前版本</h3>
-      <div class="vergrid" id="upd-ver"></div>
-    </div>
-
     <div class="panel" id="hub-root-panel">
       <div class="rec-head-row">
         <div>
-          <h3>共享数据与缓存目录 <span class="badge">StarRailHub 生态共享</span></h3>
-          <p class="hint" id="hub-root-desc">用于存放共享游戏数据、用户背包存档与 WebView2 缓存，全生态所有崩铁工具自动共用此目录。</p>
+          <h3>共享数据与缓存目录 <span class="badge">StarRailCore 生态共享</span></h3>
+          <p class="hint" id="hub-root-desc">游戏数据与高清立绘素材由 0 号数据仓 <b>StarRailCore</b> 统一维护，通过 <b>StarRail-Toolbox</b> 按需下载至此目录，全生态所有崩铁工具自动共用。</p>
         </div>
         <button type="button" class="chip" id="hub-root-pick">更改目录…</button>
       </div>
       <div class="hub-root-box"><code id="hub-root-path">未配置（使用当前程序目录）</code></div>
+      <div class="hub-packs" id="hub-packs" hidden></div>
       <p class="hint" id="hub-root-msg" hidden></p>
     </div>
 
     <div class="panel">
-      <h3>数据来源与网络访问说明 <span class="badge">透明清单</span></h3>
-      <p class="hint">本工具仅在点击对应更新按钮时由本机脚本发起只读 HTTPS 请求，不上传任何本地数据；「离线重建」与「仅重建行迹」完全不联网。</p>
+      <h3>当前数据概览 <span class="badge">来自 StarRailCore</span></h3>
+      <div class="vergrid" id="upd-ver"></div>
+    </div>
+
+    <div class="panel">
+      <h3>数据来源与生态分工说明 <span class="badge">透明清单</span></h3>
+      <p class="hint">本应用为纯前端视觉图鉴展示端，运行期不内置游戏原始数据、不执行本地爬虫脚本；游戏数据与三层素材由 <b>StarRailCore</b> 统一构建并经 <b>StarRail-Toolbox</b> 分发。</p>
       <div class="src-grid">
         <div class="src-item">
-          <div class="src-head"><b>Mar-7th/StarRailRes</b><span class="badge">核心数据 + 图片素材</span></div>
-          <div class="src-desc">拉取 12 份游戏解包 JSON（角色、光锥、晋阶、技能、行迹树、材料、命途、属性、遗器图标定义）及角色/光锥/材料/行迹图片素材。</div>
-          <div class="src-meta">触发：<b>立即更新</b> · 线路：<code>raw.githubusercontent.com</code> / <code>ghproxy.net</code> / <code>cdn.jsdelivr.net</code></div>
-        </div>
-        <div class="src-item">
-          <div class="src-head"><b>Mar-7th/StarRailScore</b><span class="badge">角色配装推荐</span></div>
-          <div class="src-desc">拉取 3 份社区评分模型配置（推荐外圈/内圈套装、主词条与副词条权重），用于角色详情与计算器「套用推荐」。</div>
-          <div class="src-meta">触发：<b>立即更新</b> · 线路：<code>raw.githubusercontent.com</code> / <code>ghproxy.net</code> / <code>cdn.jsdelivr.net</code></div>
-        </div>
-        <div class="src-item">
-          <div class="src-head"><b>米游社官方养成计算器接口</b><span class="badge">目录核对</span></div>
-          <div class="src-desc">只读获取官方当前已实装的角色列表（<code>/avatar/list</code>）与光锥列表（<code>/equipment/list</code>），与本地对比查漏。</div>
-          <div class="src-meta">触发：<b>检查更新</b> · 接口：<code>act-api-takumi.mihoyo.com/event/rpgcultivate</code></div>
-        </div>
-        <div class="src-item">
-          <div class="src-head"><b>BWIKI（biligame 星穹铁道维基）</b><span class="badge">遗器文案 & 掉落参考</span></div>
-          <div class="src-desc">拉取遗器套装的中文 2/4 件套效果与获取途径（隧洞/差分宇宙名称）；刷取计划默认掉落期望亦参考维基均衡 5 档。</div>
-          <div class="src-meta">触发：勾选<b>同步遗器</b>后点击<b>立即更新</b> · 接口：<code>wiki.biligame.com/sr/api.php</code></div>
+          <div class="src-head"><b>MingShengZouZu/StarRailCore</b><span class="badge">0 号纯数据底库</span></div>
+          <div class="src-desc">提供三层按需数据包：<code>core-meta</code>（角色/光锥/遗器/行迹结构化数据）、<code>icons-common</code>（128px 通用图标）、<code>art-hd</code>（高清全身立绘与光锥卡面）。</div>
+          <div class="src-meta">落盘目录：<code>&lt;dataRoot&gt;/data/</code> · 清单：<code>manifest.json (starrail-core-v1)</code></div>
         </div>
         <div class="src-item">
           <div class="src-head"><b>GitHub Releases（应用本体）</b><span class="badge">版本检测 & 增量升级</span></div>
-          <div class="src-desc">查询绑定仓库的 Releases 列表以展示最新版本号与更新日志；点击升级时仅下载程序本体包并自动备份旧版，绝不覆盖本地立绘与数据。</div>
+          <div class="src-desc">查询绑定仓库的 Releases 列表以展示最新版本号与更新日志；点击升级时仅下载程序本体补丁并自动备份旧版，绝不覆盖共享数据与用户存档。</div>
           <div class="src-meta">触发：<b>检查软件更新 / 立即升级</b> · 配置：<code>config/app.json</code> · 接口：<code>api.github.com</code></div>
         </div>
       </div>
     </div>
-
-    <div class="panel">
-      <h3>最近更新 <span class="badge">本机日志</span></h3>
-      <div id="upd-log"></div>
-    </div>
-
-    <details class="panel upd-cli" id="upd-cmd" open>
-      <summary>命令行方式 <span class="badge">无服务 / 离线脚本</span></summary>
-      <p class="hint">Windows 双击项目根目录的 <b>update.bat</b>；或在终端执行：</p>
-      <div class="cmd"><code>python scripts/update.py</code><button class="chip" id="upd-copy">复制</button></div>
-      <p class="hint">
-        只检查不写文件 <code>--check</code> ·
-        离线重建 <code>--offline</code> ·
-        仅重建行迹图 <code>--only-trace</code> ·
-        跳过图标 <code>--no-icons</code> ·
-        同步遗器 <code>--with-relics</code> ·
-        跳过自检 <code>--no-validate</code>。
-        官方目录核对只能在本地脚本里做（浏览器调用米游社接口会被 CORS 拦掉）。
-      </p>
-    </details>
   </section>
 </main>
 
@@ -337,7 +247,6 @@ if(new URLSearchParams(location.search).get('embedded')==='1'||window.self!==win
 </footer>
 
 <script src="data.js"></script>
-<script src="update-log.js"></script>
 <script src="srdata.js"></script>
 <script src="trace.js"></script>
 <script src="detail.js"></script>

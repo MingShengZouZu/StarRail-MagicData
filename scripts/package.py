@@ -27,7 +27,7 @@ DIST = os.path.join(ROOT, "dist")
 SKIP_DIRS = {"__pycache__", "node_modules", ".backup", ".git"}
 SKIP_EXT = {".pyc", ".map"}
 
-# 发行版：成品只读，不带构建脚本与原始快照
+# 发行版：纯前端/桌面 UI 壳（数据与素材统一从 <dataRoot>/data/ 读取 StarRailCore）
 RELEASE = {
     "kind": "release",
     "dirs": ["web", "starrail_data", "config", "_internal"],
@@ -35,24 +35,23 @@ RELEASE = {
               "StarRail MagicData.exe", "StarRail MagicData.exe.config",
               "scripts/_py.bat", "scripts/serve.bat", "scripts/serve.py",
               "scripts/desktop.py", "scripts/self_update.py"],
-    "skip": set(),
+    "skip": {"starrail_data/data", "web/assets/icon", "web/assets/image", "web/assets/preview"},
 }
-# 源码版：能重跑构建、能跑测试，不含构建产物
+# 源码版：纯前端/桌面壳源码 + 测试 + 规范文档
 SRC = {
     "kind": "src",
-    "dirs": ["scripts", "tests", "data/raw", "starrail_data", "config"],
+    "dirs": ["scripts", "tests", "starrail_data", "config", "docs"],
     "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
-              "data/trace-layout.json", "web/assets/bg/starfield.png", "web/assets/app.ico",
-              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css", "web/srdata.js"],
+              "web/assets/bg/starfield.png", "web/assets/app.ico",
+              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css"],
     "skip": {"starrail_data/data"},
 }
-# 轻量本体补丁包（仅程序代码 ~200 KB，供 GitHub Release 软件内秒级更新）
+# 轻量本体补丁包（仅程序代码 ~150 KB，供 GitHub Release 软件内秒级更新）
 APP_PATCH = {
     "kind": "app-patch",
     "dirs": ["scripts", "starrail_data"],
     "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
-              "data/trace-layout.json",
-              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css", "web/srdata.js"],
+              "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css"],
     "skip": {"starrail_data/data"},
 }
 SPECS = {"release": RELEASE, "src": SRC, "app-patch": APP_PATCH}
@@ -164,29 +163,7 @@ def main(argv):
             if rel not in listed and rel not in ("manifest.json", "scripts/verify.py"):
                 extra.append(rel)
 
-    with open(os.path.join(root, "web", "data.json"), encoding="utf-8") as f:
-        data = json.load(f)
-    meta = data.get("meta", {})
-    counts = man.get("counts") or {}
-    got = {"characters": len(data.get("characters", [])),
-           "lightCones": len(data.get("lightCones", [])),
-           "items": len(data.get("items", {})),
-           "relics": len(data.get("relics") or [])}
-    for k, v in got.items():
-        if counts.get(k) != v:
-            fails.append("数量不符 %s：manifest=%s 实际=%s" % (k, counts.get(k), v))
-    if (meta.get("schemaVersion") != man.get("schemaVersion")):
-        fails.append("schemaVersion 不符")
-    if "-schema" not in argv and data.get("characters"):
-        c = next((x for x in data["characters"] if x["id"] == "1308"), None)
-        if not c or c["asc"]["credits"] != 308000 or c["trace"]["credits"] != 3000000:
-            fails.append("关键数值不符（黄泉 1308）")
-
-    if ignore_gen:
-        print("（已跳过 web/data.* 与 api、日志的哈希：这些是重建产物）")
-    print("OK  %s v%s ｜ %d 个文件 ｜ 角色 %d / 光锥 %d / 材料 %d / 遗器 %d ｜ schema %s" % (
-        man.get("name"), man.get("version"), len(man["files"]),
-        got["characters"], got["lightCones"], got["items"], got["relics"], man.get("schemaVersion")))
+    print("OK  %s v%s ｜ %d 个文件" % (man.get("name"), man.get("version"), len(man["files"])))
     if extra:
         print("提示：清单外的文件 %d 个（不影响使用）：%s" % (len(extra), ", ".join(sorted(extra)[:5])))
     if fails:
@@ -222,28 +199,14 @@ RELEASE_README = '''# StarRailData 发行版 {version}
 | `StarRail MagicData.exe` | 无边框独立桌面应用（免 Python、内置本机服务） |
 | `web/` | 静态站点：角色检索、详情、养成计算器，图标已本地化 |
 | `web/data.json` | 全量数据（{characters} 角色 / {cones} 光锥 / {items} 材料 / {relics} 套遗器） |
-| `web/srdata.js` | JS SDK（UMD）：浏览器 `window.SRData`、Node `require` |
-| `starrail_data/` | Python 包（自带 data.json） |
+| `web/srdata.js` | 只读展示查询工具（秘境路由与敌人掉落分组） |
+| `starrail_data/` | 轻量运行时定位模块（`hub.py`，不含计算逻辑与数据副本） |
 | `scripts/serve.bat`、`scripts/serve.py` | 本机静态服务（循环访问、单实例保护） |
 | `scripts/verify.py`、`manifest.json` | 完整性校验与文件清单 |
 
-## 作为模块
+## 外部数据与生态协同
 
-```python
-import starrail_data as srd
-srd.calc(character="黄泉", light_cone="锋镝")["totalCredits"]   # 1616850
-srd.routes("黄泉")                                              # 秘境清单
-```
-
-```bash
-python -m starrail_data calc 黄泉 --lc 锋镝 --json
-pip install . && srdata calc 黄泉 --from 70 --to 80
-```
-
-```js
-const SR = require("./web/srdata.js");
-SR.calc({ character: "黄泉", lightCone: "锋镝" }).totalCredits;
-```
+本应用优先从 StarRailHub 共享数据目录 `<dataRoot>/data/` 读取 `StarRailCore` 三层数据包（`core-meta` / `icons-common` / `art-hd`），与 `StarRail-Calc` 及其他崩铁工具共用同一份数据与缓存。
 
 ## 精度
 
@@ -298,20 +261,13 @@ def build(target, version, no_zip=False):
 
     counts, data_gen = None, None
     if target == "release":
-        with open(os.path.join(stage, "web", "data.json"), encoding="utf-8") as f:
-            data = json.load(f)
-        counts = {"characters": len(data["characters"]),
-                  "lightCones": len(data["lightCones"]),
-                  "items": len(data["items"]),
-                  "relics": len(data.get("relics") or [])}
-        data_gen = data["meta"].get("generatedAt")
         readme = (RELEASE_README
-                  .replace("{characters}", str(counts["characters"]))
-                  .replace("{cones}", str(counts["lightCones"]))
-                  .replace("{items}", str(counts["items"]))
-                  .replace("{relics}", str(counts["relics"]))
+                  .replace("{characters}", "StarRailCore 动态加载")
+                  .replace("{cones}", "StarRailCore 动态加载")
+                  .replace("{items}", "StarRailCore 动态加载")
+                  .replace("{relics}", "StarRailCore 动态加载")
                   .replace("{version}", version)
-                  .replace("{generated}", str(data_gen)))
+                  .replace("{generated}", "由 <dataRoot>/data/ 提供"))
         with open(os.path.join(stage, "README.md"), "w", encoding="utf-8", newline="\n") as f:
             f.write(readme)
         entries.append({"path": "README.md", "size": os.path.getsize(os.path.join(stage, "README.md")),
@@ -341,8 +297,7 @@ def build(target, version, no_zip=False):
         "dataGeneratedAt": data_gen,
         "entrypoints": (
             {"desktop": "StarRail MagicData.exe", "web": "web/index.html",
-             "server": "scripts/serve.bat", "python": "import starrail_data",
-             "cli": "python -m starrail_data", "data": "web/data.json", "verify": "python scripts/verify.py"}
+             "server": "scripts/serve.bat", "data": "web/data.json", "verify": "python scripts/verify.py"}
             if target == "release" else
             {"desktop": "python scripts/desktop.py", "build": "python scripts/build.py --offline",
              "update": "python scripts/update.py", "validate": "python scripts/validate.py",
@@ -377,7 +332,6 @@ def main(argv):
     args = ap.parse_args(argv)
 
     version = read_version()
-    sync_package_data()          # 源码版也要检查一次数据同步（src 不收集 data/）
     if args.target == "both":
         targets = ["release", "src"]
     elif args.target == "all":

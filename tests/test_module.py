@@ -30,61 +30,10 @@ def main():
     check("包可导入且版本与 VERSION/pyproject 一致",
           srd.__version__ == expected_ver and ('version = "%s"' % expected_ver) in pyproj,
           srd.__version__)
-    check("角色数 94", len(srd.characters()) == 94, len(srd.characters()))
-    check("光锥数 172", len(srd.light_cones()) == 172, len(srd.light_cones()))
-    check("材料数 139", len(srd.items()) == 139, len(srd.items()))
-    check("遗器数 64", len(srd.relics()) == 64, len(srd.relics()))
-    check("遗器不再带 wiki 适配角色", all("chars" not in r for r in srd.relics()))
-    rec = srd.relic_rec("1308")
-    check("黄泉配装推荐", bool(rec) and rec["sets4"][0]["name"] == "死水深潜的先驱")
-    check("配装主词条", rec["main"]["位面球"] == ["雷属性伤害提高"], str(rec["main"]))
-    check("配装副词条有权重", rec["sub"] and all(isinstance(x["weight"], (int, float)) for x in rec["sub"]))
-    no_rec = [c["id"] for c in srd.characters() if not c.get("relicRec")]
-    check("所有角色都有配装推荐", not no_rec, str(no_rec[:3]))
-
-    c = srd.find_character("黄泉")
-    check("按名找角色", c and c["id"] == "1308")
-    check("按 id 找光锥", srd.light_cone("20000")["name"] == "锋镝")
-    check("搜索", len(srd.search("黄")["characters"]) > 0)
-
-    r = srd.materials("character", "黄泉", 1, 80)
-    check("角色经验 5,800,000", r["exp"] == 5800000, r["exp"])
-    check("升级信用点 580,000", r["levelCredits"] == 580000, r["levelCredits"])
-    check("晋阶信用点 308,000", r["ascCredits"] == 308000, r["ascCredits"])
-    check("漫游指南 290", r["books"][0]["count"] == 290)
-    check("六个晋阶节点", len(r["stages"]) == 6, len(r["stages"]))
-
-    lc = srd.materials("lightcone", "锋镝", 1, 80)
-    check("3★ 光锥经验 398,280", lc["exp"] == 398280, lc["exp"])
-    check("光锥晋阶信用点 231,000", lc["ascCredits"] == 231000, lc["ascCredits"])
-    lc4 = srd.materials("lightcone", "一场术后对话", 1, 80)
-    check("4★ 光锥经验 663,800", lc4["exp"] == 663800, lc4["exp"])
-    lc5 = srd.materials("lightcone", "银河铁道之夜", 1, 80)
-    check("5★ 光锥经验 995,700", lc5["exp"] == 995700, lc5["exp"])
-
-    total = srd.calc(character="黄泉", light_cone="锋镝")
-    check("合计 1,318,140", total["totalCredits"] == 1318140, total["totalCredits"])
-    check("19→21 单阶", len(srd.materials("character", "黄泉", 19, 21)["stages"]) == 1)
-    check("70→80 未突破含 70 阶", len(srd.materials("character", "黄泉", 70, 80)["stages"]) == 1)
-    check("70→80 已突破无晋阶", srd.materials("character", "黄泉", 70, 80, ascended=True)["stages"] == [])
-    check("71→80 无晋阶", srd.materials("character", "黄泉", 71, 80)["stages"] == [])
-
-    routes = srd.routes("黄泉")
-    check("秘境清单 3 类", len(routes) == 3, [x["place"] for x in routes])
-    check("秘境条目带材料", all(x["items"] for x in routes))
-    check("敌人掉落分组", len(srd.enemy_drops("黄泉")) >= 1)
-
-    bad = [m for m in srd.items().values() if not m.get("sources")]
-    check("材料均有来源", not bad, [m["name"] for m in bad[:3]])
-
-    # CLI
-    cmd = [sys.executable, "-m", "starrail_data", "calc", "黄泉", "--lc", "锋镝", "--json"]
-    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
-    ok = p.returncode == 0
-    data = json.loads(p.stdout) if ok and p.stdout.strip().startswith("{") else {}
-    check("CLI --json 可用", ok and data.get("totalCredits") == 1318140,
-          (p.stderr or "")[:120])
+    check("已剥离历史遗留 Python 计算 SDK 与冗余数据副本",
+          not hasattr(srd, "calc") and not hasattr(srd, "plan") and not hasattr(srd, "materials")
+          and not os.path.exists(os.path.join(ROOT, "starrail_data", "__main__.py"))
+          and not os.path.exists(os.path.join(ROOT, "starrail_data", "data", "data.json")))
 
     # 可迁移性：源码不含本机绝对路径
     hits = []
@@ -103,62 +52,38 @@ def main():
                     hits.append(os.path.relpath(path, ROOT))
     check("源码无本机绝对路径", not hits, hits[:3])
 
-    # 批处理健壮性：CRLF、相对路径、绝对 find.exe
-    for name in ("scripts/serve.bat", "scripts/update.bat", "scripts/_py.bat"):
+    # 批处理健壮性：CRLF、相对路径、不依赖外部命令
+    for name in ("scripts/serve.bat", "scripts/_py.bat"):
         with open(os.path.join(ROOT, name), "rb") as f:
             raw = f.read()
         check("批处理 CRLF: " + name, b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""))
     with open(os.path.join(ROOT, "scripts", "serve.bat"), encoding="utf-8") as f:
         sb = f.read()
-    with open(os.path.join(ROOT, "scripts", "update.bat"), encoding="utf-8") as f:
-        ub = f.read()
-    check("批处理用 %~dp0 定位", 'cd /d "%~dp0.."' in sb and 'cd /d "%~dp0.."' in ub)
-    check("批处理 pause 可跳过", "if not defined SR_NO_PAUSE pause" in sb and "if not defined SR_NO_PAUSE pause" in ub)
-    check("批处理不依赖外部命令", "find.exe" not in sb and "find.exe" not in ub and "where py" not in sb)
-    check("批处理回传退出码", "exit /b %RC%" in sb and "exit /b %RC%" in ub)
+    check("批处理用 %~dp0 定位", 'cd /d "%~dp0.."' in sb)
+    check("批处理 pause 可跳过", "if not defined SR_NO_PAUSE pause" in sb)
+    check("批处理不依赖外部命令", "find.exe" not in sb and "where py" not in sb)
+    check("批处理回传退出码", "exit /b %RC%" in sb)
 
-    # 刷取计划（已拥有 → 次数/体力）
-    pl = srd.plan(character="黄泉", light_cone="行于流逝的岸", frm=1, to=80)
-    check("plan 合计 727 次", pl["totals"]["runs"] == 727, str(pl["totals"]))
-    check("plan 开拓力 7,610", pl["totals"]["stamina"] == 7610, str(pl["totals"]["stamina"]))
-    check("plan 周本 2 周", pl["totals"]["weeklyWeeks"] == 2, str(pl["totals"]["weeklyWeeks"]))
-    check("plan 敌人不掉次数", all(r["runs"] is None for r in pl["rows"] if r["kind"] == "enemy"))
-    pl2 = srd.plan(character="黄泉", light_cone="行于流逝的岸", frm=1, to=80,
-                   owned={"2": 1651615, "213": 203, "110414": 10})
-    check("plan 已拥有后次数下降", pl2["totals"]["runs"] < pl["totals"]["runs"],
-          "%d < %d" % (pl2["totals"]["runs"], pl["totals"]["runs"]))
-    pl3 = srd.plan(character="黄泉", frm=1, to=80, include_traces=False)
-    check("plan 可关闭行迹", pl3["totals"]["runs"] < srd.plan(character="黄泉", frm=1, to=80)["totals"]["runs"])
-    check("plan 行覆盖六类来源", len({r["kind"] for r in pl["rows"]}) >= 5,
-          str(sorted({r["kind"] for r in pl["rows"]})))
-    pl_deep = srd.plan(character="黄泉", frm=1, to=80, rates={"calyx": {"trace": {"purple": 0.2}}})
-    check("plan 嵌套 rates 深合并保留 blue/green",
-          pl_deep["rates"]["calyx"]["trace"]["purple"] == 0.2
-          and pl_deep["rates"]["calyx"]["trace"]["blue"] == 1.0)
-    pl_zero = srd.plan(character="黄泉", frm=1, to=80, rates={"calyx": {"credits": 0}, "stagnant": {"perRun": 0}})
-    check("plan 0 掉落率不崩溃", isinstance(pl_zero["totals"]["runs"], int))
-    clamped = srd.calc(character="黄泉", frm=0, to=99)
-    check("calc 顶层等级区间已 clamp", clamped["from"] == 1 and clamped["to"] == 80,
-          "%s→%s" % (clamped["from"], clamped["to"]))
-
-    # 构建与打包清单完整性
+    # 彻底解耦断言：数据构建脚本、原始快照与内置数据/素材均已迁出至 StarRailCore
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
-    import build as build_mod  # noqa: E402
     import package as pkg_mod  # noqa: E402
-    check("build FILES 含 character_skills.json", "character_skills.json" in build_mod.FILES)
-    check("release 包清单含 scripts/_py.bat", "scripts/_py.bat" in pkg_mod.RELEASE["files"])
-    check("src 包清单含 trace-layout 与 starfield",
-          "data/trace-layout.json" in pkg_mod.SRC["files"]
-          and "web/assets/bg/starfield.png" in pkg_mod.SRC["files"])
-    check("已清理废弃 web/trace-layout.json",
-          not os.path.exists(os.path.join(ROOT, "web", "trace-layout.json")))
-
-    # 静态站数据与包数据同源
-    with open(os.path.join(ROOT, "web", "data.json"), encoding="utf-8") as f:
-        web = json.load(f)
-    check("包与站点数量一致",
-          len(web["characters"]) == len(srd.characters()) and
-          len(web["lightCones"]) == len(srd.light_cones()))
+    migrated = [
+        "scripts/build.py", "scripts/update.py", "scripts/validate.py",
+        "scripts/fetch_official.py", "scripts/fetch_relics.py", "scripts/fetch_lc_rec.py",
+        "scripts/update.bat", "data/raw", "data/trace-layout.json",
+        "web/data.json", "web/data.js", "web/trace-data.js", "web/srdata.js",
+        "web/assets/icon", "web/assets/image",
+    ]
+    leftover = [p for p in migrated if os.path.exists(os.path.join(ROOT, p.replace("/", os.sep)))]
+    check("已彻底剥离迁入 StarRailCore 的脚本、快照与内置素材", not leftover, str(leftover[:5]))
+    check("release 包清单含 scripts/_py.bat 且跳过内置素材",
+          "scripts/_py.bat" in pkg_mod.RELEASE["files"]
+          and "web/assets/icon" in pkg_mod.RELEASE["skip"]
+          and "web/assets/image" in pkg_mod.RELEASE["skip"])
+    check("src 包清单含 starfield 与 app.ico 且不含 raw 快照",
+          "web/assets/bg/starfield.png" in pkg_mod.SRC["files"]
+          and "web/assets/app.ico" in pkg_mod.SRC["files"]
+          and "data/raw" not in pkg_mod.SRC["dirs"])
 
     # 应用本体更新引擎（self_update.py）白名单、版本对比、原子升级与回滚
     import tempfile, zipfile  # noqa: E402
@@ -291,6 +216,37 @@ def main():
             check("services.json 退出时正确注销本进程记录",
                   hub_mod.unregister_service("magicdata", root=saved)
                   and "magicdata" not in json.load(open(hub_mod.services_path(saved), encoding="utf-8")))
+
+            # StarRailCore 数据目录优先级（STARRAIL_DATA_DIR > STARRAIL_HUB_HOME > bootstrap.json）与三层包检测
+            orig_data_env = os.environ.get("STARRAIL_DATA_DIR")
+            try:
+                ext_core = os.path.join(td, "ExtStarRailCore")
+                os.makedirs(os.path.join(ext_core, "assets", "icon", "character"), exist_ok=True)
+                with open(os.path.join(ext_core, "data.json"), "w", encoding="utf-8") as f:
+                    f.write('{"meta":{"counts":{"characters":1}}}')
+                with open(os.path.join(ext_core, "data.js"), "w", encoding="utf-8") as f:
+                    f.write("window.SR_DATA={};")
+                with open(os.path.join(ext_core, "assets", "icon", "character", "1001.png"), "wb") as f:
+                    f.write(b"png")
+                with open(os.path.join(ext_core, "manifest.json"), "w", encoding="utf-8") as f:
+                    json.dump({"schema": "starrail-core-v1", "version": "1.4.1", "gameVersion": "3.2", "packs": {}}, f)
+
+                os.environ["STARRAIL_DATA_DIR"] = ext_core
+                check("STARRAIL_DATA_DIR 优先级最高", hub_mod.get_core_data_dir() == os.path.abspath(ext_core))
+                insp = hub_mod.inspect_core_packs()
+                check("inspect_core_packs 正确识别三层包与 manifest",
+                      insp["ready"] and insp["packs"]["core-meta"] and insp["packs"]["icons-common"]
+                      and not insp["packs"]["art-hd"] and insp["manifest"]["version"] == "1.4.1")
+                check("serve._resolve_core_file 优先命中外部核心文件并拦截路径穿越",
+                      srv_mod._resolve_core_file("data.js") == os.path.abspath(os.path.join(ext_core, "data.js"))
+                      and srv_mod._resolve_core_file("assets/icon/character/1001.png").endswith("1001.png")
+                      and srv_mod._resolve_core_file("../secret.txt") == ""
+                      and srv_mod._resolve_core_file("index.html") == "")
+            finally:
+                if orig_data_env is None:
+                    os.environ.pop("STARRAIL_DATA_DIR", None)
+                else:
+                    os.environ["STARRAIL_DATA_DIR"] = orig_data_env
     finally:
         hub_mod.bootstrap_path = orig_bp
         if orig_env is None:

@@ -30,11 +30,13 @@ jobs:
         working-directory: tests
         run: npm ci
 
-      - name: Validate dataset & curves (55 checks)
-        run: python scripts/validate.py
-
-      - name: Run Python SDK & self-update tests (61 checks)
+      - name: Run Python regression & StarRailCore contract tests
         run: python tests/test_module.py
 
-      - name: Run UI regression tests (jsdom)
-        run: node tests/ui.test.js
+      - name: Run UI regression tests when external StarRailCore data is available
+        run: |
+          if [ -n "$STARRAIL_DATA_DIR" ] && [ -f "$STARRAIL_DATA_DIR/data.js" ]; then
+            node tests/ui.test.js
+          else
+            echo "Skipping jsdom UI tests in CI (StarRailCore data lives in MingShengZouZu/StarRailCore)."
+          fi

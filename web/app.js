@@ -1,6 +1,63 @@
 (() => {
   const D = window.SR_DATA;
-  if (!D) { document.getElementById('meta').textContent = 'data.js 未加载'; return; }
+  if (!D) {
+    const metaEl = document.getElementById('meta');
+    if (metaEl) metaEl.textContent = 'StarRailCore 基础数据包（core-meta）未就绪';
+    const appEl = document.getElementById('app');
+    if (appEl) {
+      appEl.innerHTML = `
+        <section class="panel core-missing-card" id="core-missing-panel">
+          <h2>✦ 尚未检测到 StarRailCore 基础数据包</h2>
+          <p class="hint">StarRail MagicData 已解耦为纯图鉴前端，数据与立绘素材统一存放于共享数据目录 <code>&lt;dataRoot&gt;/data/</code>。</p>
+          <div class="hub-root-box"><code id="core-miss-dir">正在读取当前共享数据目录…</code></div>
+          <ul class="core-miss-steps">
+            <li>通过 <b>StarRail-Toolbox</b> 一键下载 <code>core-meta</code> + <code>icons-common</code>（以及可选高清包 <code>art-hd</code>）；</li>
+            <li>或将已有的共享数据目录指向包含 <code>data.json</code> / <code>data.js</code> 的位置。</li>
+          </ul>
+          <div class="upd-actions">
+            <button type="button" class="btn primary" id="core-miss-pick">选择已有共享数据目录…</button>
+            <button type="button" class="btn" id="core-miss-reload">刷新重试</button>
+          </div>
+          <p class="hint" id="core-miss-msg" hidden></p>
+        </section>`;
+      const apiBase = (location.protocol === 'http:' || location.protocol === 'https:') ? '/api' : '';
+      const dirEl = document.getElementById('core-miss-dir');
+      const msgEl = document.getElementById('core-miss-msg');
+      const pickBtn = document.getElementById('core-miss-pick');
+      const reloadBtn = document.getElementById('core-miss-reload');
+      if (reloadBtn) reloadBtn.onclick = () => location.reload();
+      if (apiBase && typeof fetch === 'function') {
+        fetch(apiBase + '/hub/status', { cache: 'no-store' }).then(r => r.json()).then(d => {
+          if (dirEl && d && d.ok) dirEl.textContent = d.coreDataDir || d.dataRoot || '尚未配置共享数据目录';
+        }).catch(() => {});
+        if (pickBtn) pickBtn.onclick = async () => {
+          let picked = '';
+          const pyApi = window.pywebview && window.pywebview.api;
+          if (pyApi && typeof pyApi.pick_data_root === 'function') {
+            try { picked = await pyApi.pick_data_root(); } catch (e) { /* ignore */ }
+          }
+          if (!picked) picked = window.prompt('请输入 StarRailHub 共享数据根目录（其下应有 data/ 子目录）：', '') || '';
+          picked = picked.trim();
+          if (!picked) return;
+          try {
+            const r = await fetch(apiBase + '/hub/data-root', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
+              body: JSON.stringify({ dataRoot: picked }),
+            });
+            const d = await r.json();
+            if (!r.ok || !d.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+            location.reload();
+          } catch (e) {
+            if (msgEl) { msgEl.hidden = false; msgEl.textContent = '设置失败：' + (e.message || e); }
+          }
+        };
+      } else if (pickBtn) {
+        pickBtn.disabled = true;
+      }
+    }
+    return;
+  }
 
   const ICON = D.meta.iconBase;
   const items = D.items;
@@ -218,6 +275,37 @@
   const hubRootPickBtn = $('#hub-root-pick');
   const hubRootMsgEl = $('#hub-root-msg');
   let hubDefaultSuggested = '';
+  const hubPacksEl = $('#hub-packs');
+  const coreArtBanner = $('#core-art-banner');
+  const coreArtClose = $('#core-art-close');
+  if (coreArtClose && coreArtBanner) {
+    coreArtClose.addEventListener('click', () => { coreArtBanner.hidden = true; });
+  }
+
+  function renderCorePacks(corePacks) {
+    if (!corePacks || typeof corePacks !== 'object') return;
+    const packs = corePacks.packs || {};
+    if (hubPacksEl) {
+      const itemsHtml = [
+        ['core-meta', '核心数据'],
+        ['icons-common', '通用图标'],
+        ['art-hd', '高清立绘'],
+      ].map(([k, lbl]) => {
+        const ok = !!packs[k];
+        return `<span class="hub-pack-pill ${ok ? 'ok' : 'miss'}"><i></i>${lbl} <code>${k}</code> · ${ok ? '已就绪' : '未安装'}</span>`;
+      }).join('');
+      const mf = corePacks.manifest;
+      const mfTag = mf && mf.version
+        ? `<span class="hub-pack-pill mf">StarRailCore v${esc(mf.version)}${mf.gameVersion ? ' · ' + esc(mf.gameVersion) : ''}</span>`
+        : '';
+      hubPacksEl.innerHTML = itemsHtml + mfTag;
+      hubPacksEl.hidden = false;
+    }
+    if (coreArtBanner) {
+      const showArtHint = !!(corePacks.dataDir && packs['core-meta'] && !packs['art-hd']);
+      coreArtBanner.hidden = !showArtHint;
+    }
+  }
 
   async function loadHubRootStatus() {
     if (!hubRootPathEl) return;
@@ -234,6 +322,7 @@
       hubDefaultSuggested = d.defaultSuggested || '';
       hubRootPathEl.textContent = d.dataRoot || '未配置（当前回退程序目录，建议点击右侧选择共享目录）';
       if (hubRootPickBtn) hubRootPickBtn.disabled = false;
+      if (d.corePacks) renderCorePacks(d.corePacks);
     } catch (e) { /* ignore */ }
   }
 
@@ -283,13 +372,16 @@
     loadHubRootStatus();
     const m = D.meta || {};
     const cell = (k, v) => `<div class="vcell"><span class="k">${k}</span><span class="v">${v}</span></div>`;
-    updVer.innerHTML =
-      cell('数据版本', esc(m.generatedAt || '未知')) +
-      cell('角色', `${D.characters.length} 个`) +
-      cell('光锥', `${D.lightCones.length} 个`) +
-      cell('材料', `${D.items ? Object.keys(D.items).length : 0} 种`) +
-      cell('遗器', `${(D.relics || []).length} 套`);
+    if (updVer) {
+      updVer.innerHTML =
+        cell('数据版本', esc(m.generatedAt || '未知')) +
+        cell('角色', `${D.characters.length} 个`) +
+        cell('光锥', `${D.lightCones.length} 个`) +
+        cell('材料', `${D.items ? Object.keys(D.items).length : 0} 种`) +
+        cell('遗器', `${(D.relics || []).length} 套`);
+    }
 
+    if (!updLog) return;
     const log = window.SR_UPDATE_LOG || [];
     if (!log.length) {
       updLog.innerHTML = `<p class="hint">还没有更新记录。跑一次 <code>python scripts/update.py</code> 后，这里会列出每次更新的时间、模式和新增内容。</p>`;
@@ -511,6 +603,7 @@
       const r = await fetch(API + '/status', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const st = await r.json();
+      if (st.corePacks) renderCorePacks(st.corePacks);
       if (st.canUpdate === false) {
         if (!silent) setLive(false, '发行版（只读浏览）· 需要重建数据请用源码版');
         if (cmdPanel) cmdPanel.hidden = true;

@@ -96,6 +96,43 @@ def _load_hub():
     return hub
 
 
+CORE_DATA_FILES = frozenset({"data.json", "data.js", "trace-data.js", "srdata.js", "manifest.json"})
+CORE_DATA_PREFIXES = ("assets/icon/", "assets/image/", "assets/bg/")
+
+
+def _is_core_rel(rel: str) -> bool:
+    norm = rel.replace("\\", "/").lstrip("/")
+    return norm in CORE_DATA_FILES or norm.startswith(CORE_DATA_PREFIXES)
+
+
+def _resolve_core_file(rel: str) -> str:
+    """在 StarRailCore 数据目录（<dataRoot>/data）中安全查找目标文件，未命中返回空串。"""
+    if not _is_core_rel(rel):
+        return ""
+    try:
+        core_dir = _load_hub().get_core_data_dir()
+    except Exception:
+        return ""
+    if not core_dir:
+        return ""
+    core_abs = os.path.abspath(core_dir)
+    cand = os.path.abspath(os.path.join(core_abs, rel))
+    try:
+        if os.path.commonpath([core_abs, cand]) != core_abs:
+            return ""
+    except ValueError:
+        return ""
+    return cand if os.path.isfile(cand) else ""
+
+
+def _resolve_data_json_path() -> str:
+    ext = _resolve_core_file("data.json")
+    if ext:
+        return ext
+    local = os.path.join(WEB, "data.json")
+    return local if os.path.isfile(local) else ""
+
+
 def _apply_hub_paths():
     """根据 StarRailHub bootstrap.json 同步共享库存路径与共享 data.json。"""
     global INVENTORY_PATH
@@ -108,7 +145,6 @@ def _apply_hub_paths():
         legacy_inv = os.path.join(ROOT, "data", "inventory.json")
         hub.migrate_legacy_inventory(legacy_inv, dr)
         INVENTORY_PATH = hub.inventory_path(dr)
-        hub.sync_shared_data(os.path.join(WEB, "data.json"), dr)
         return dr
     except Exception:
         return ""
@@ -610,11 +646,14 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 hub = _load_hub()
                 dr = hub.get_data_root()
+                core_info = hub.inspect_core_packs()
                 return self._json(200, {
                     "ok": True,
-                    "configured": bool(dr),
+                    "configured": bool(dr or core_info.get("dataDir")),
                     "bootstrapPath": hub.bootstrap_path(),
                     "dataRoot": dr,
+                    "coreDataDir": core_info.get("dataDir", ""),
+                    "corePacks": core_info,
                     "inventoryPath": INVENTORY_PATH,
                     "cacheDir": hub.cache_dir("magicdata", dr) if dr else os.path.join(ROOT, "data", "webview_profile"),
                     "defaultSuggested": hub.default_suggested_root(ROOT),
@@ -623,9 +662,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"ok": False, "error": str(e)})
         if path == "/api/status":
             try:
-                with open(os.path.join(WEB, "data.json"), encoding="utf-8") as f:
-                    d = json.load(f)
-                meta = d.get("meta", {})
+                data_path = _resolve_data_json_path()
+                meta = {}
+                if data_path:
+                    with open(data_path, encoding="utf-8") as f:
+                        d = json.load(f)
+                    meta = d.get("meta", {})
                 try:
                     with open(os.path.join(ROOT, "data", "update-log.json"), encoding="utf-8") as f:
                         log = json.load(f)[:10]
@@ -634,14 +676,20 @@ class Handler(BaseHTTPRequestHandler):
                 with INVENTORY_LOCK:
                     inv = _load_inventory_unlocked()
                 try:
-                    dr = _load_hub().get_data_root()
+                    hub = _load_hub()
+                    dr = hub.get_data_root()
+                    core_info = hub.inspect_core_packs()
                 except Exception:
                     dr = ""
+                    core_info = None
                 return self._json(200, {"ok": True, "generatedAt": meta.get("generatedAt"),
                                         "counts": meta.get("counts"), "log": log,
                                         "busy": UPDATE_LOCK.locked(),
                                         "canUpdate": CAN_UPDATE,
                                         "dataRoot": dr,
+                                        "coreDataDir": (core_info or {}).get("dataDir", ""),
+                                        "corePacks": core_info,
+                                        "coreMissing": not bool(data_path),
                                         "inventoryRev": inv.get("rev", 0),
                                         "inventoryUpdatedAt": inv.get("updatedAt", ""),
                                         "inventoryCount": inv.get("count", 0),
@@ -655,6 +703,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _static(self, path):
         rel = urllib.parse.unquote(path.lstrip("/")) or "index.html"
+        # StarRailCore 数据与素材优先从外部 <dataRoot>/data/ 映射，未命中时回落到本地 web/
+        ext = _resolve_core_file(rel)
+        if ext:
+            return self._send_file(ext)
         web_abs = os.path.abspath(WEB)
         full = os.path.abspath(os.path.join(web_abs, rel))
         try:
@@ -724,7 +776,6 @@ class Handler(BaseHTTPRequestHandler):
                 norm = hub.save_bootstrap(raw_root)
                 hub.migrate_legacy_inventory(old_inv, norm)
                 INVENTORY_PATH = hub.inventory_path(norm)
-                hub.sync_shared_data(os.path.join(WEB, "data.json"), norm)
                 try:
                     ver = _load_self_update().read_version()
                 except Exception:
