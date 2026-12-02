@@ -8,7 +8,11 @@
 <style>
 html.sr-embedded header.topbar .brand,
 html.sr-embedded header.topbar .topbar-drag,
-html.sr-embedded header.topbar .win-controls{display:none!important}
+html.sr-embedded header.topbar .win-controls,
+html.sr-embedded #app-upd-go,
+html.sr-embedded #app-upd-rollback,
+html.sr-embedded #app-upd-restart,
+html.sr-embedded #app-upd-retry{display:none!important}
 html.sr-embedded header.topbar{justify-content:flex-start;padding:6px 20px;min-height:44px;height:44px}
 </style>
 <script>
@@ -173,7 +177,10 @@ if(new URLSearchParams(location.search).get('embedded')==='1'||window.self!==win
       <div class="upd-actions">
         <button class="btn" id="app-upd-check" disabled>检查软件更新</button>
         <button class="btn primary" id="app-upd-go" hidden>立即升级</button>
+        <button class="btn ghost" id="app-upd-cancel" hidden>取消</button>
+        <button class="btn primary" id="app-upd-retry" hidden>切换镜像重试</button>
         <button class="btn ghost" id="app-upd-rollback" hidden>回滚上一版本</button>
+        <span class="badge app-embedded-hint" id="app-upd-embedded-hint" hidden>由 StarRailToolbox 统一更新</span>
         <span class="hint app-upd-meta" id="app-upd-meta"></span>
       </div>
 
@@ -183,6 +190,11 @@ if(new URLSearchParams(location.search).get('embedded')==='1'||window.self!==win
           <b id="app-upd-bar-pct">0%</b>
         </div>
         <div class="upd-subbar-track"><i id="app-upd-bar-fill"></i></div>
+        <div class="upd-subbar-meta" id="app-upd-bar-meta" hidden>
+          <span id="app-upd-bar-size"></span>
+          <span id="app-upd-bar-speed"></span>
+          <span id="app-upd-bar-mirror"></span>
+        </div>
       </div>
 
       <div class="app-unconf" id="app-unconf" hidden>

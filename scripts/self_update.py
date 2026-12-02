@@ -16,8 +16,13 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
+
+
+class DownloadCancelledError(RuntimeError):
+    """用户主动取消下载时抛出。"""
 
 ROOT = (os.path.dirname(os.path.abspath(sys.executable))
         if getattr(sys, "frozen", False)
@@ -235,37 +240,95 @@ def _strip_common_prefix(names: list[str]) -> str:
     return ""
 
 
-def download_release_zip(url: str, mirrors: list[str] | None = None, on_progress=None, timeout: int = 30) -> str:
-    """下载更新包到临时文件，自动按镜像顺序回退，返回本地 zip 路径。"""
-    mirror_list = mirrors if mirrors is not None else ["https://ghproxy.net/", ""]
+def _mirror_label(mirror_prefix: str) -> str:
+    """将镜像前缀格式化为面向用户的简短名称（如 ghproxy.net 或 github.com (直连)）。"""
+    m = (mirror_prefix or "").strip()
+    if not m:
+        return "github.com (直连)"
+    try:
+        host = urllib.parse.urlparse(m).netloc
+        if host:
+            return host
+    except Exception:  # noqa: BLE001
+        pass
+    return m.rstrip("/")
+
+
+def download_release_zip(
+    url: str,
+    mirrors: list[str] | None = None,
+    on_progress=None,
+    timeout: int = 30,
+    cancel_event=None,
+    on_event=None,
+    mirror_offset: int = 0,
+) -> str:
+    """下载更新包到临时文件，自动按镜像顺序回退，支持取消与实时速率/镜像回报，返回本地 zip 路径。"""
+    mirror_list = list(mirrors) if mirrors is not None else ["https://ghfast.top/", "https://ghproxy.net/", ""]
+    if not mirror_list:
+        mirror_list = [""]
+    if mirror_offset and len(mirror_list) > 1:
+        off = int(mirror_offset) % len(mirror_list)
+        mirror_list = mirror_list[off:] + mirror_list[:off]
+
     candidates = []
     for m in mirror_list:
+        label = _mirror_label(m)
         if m:
-            candidates.append(m.rstrip("/") + "/" + url.lstrip("/"))
+            candidates.append((m.rstrip("/") + "/" + url.lstrip("/"), label))
         else:
-            candidates.append(url)
+            candidates.append((url, label))
 
     last_err = None
-    for cand in candidates:
+    ver = read_version()
+    ua = f"StarRailHub/magicdata/{ver}"
+    for cand, label in candidates:
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelledError("已取消下载")
+        if on_event:
+            on_event(stage="connecting", mirror=label, downloaded=0, total=0, speed_bps=0.0)
         tmp_fd, tmp_path = tempfile.mkstemp(prefix="sr_app_upd_", suffix=".zip")
         os.close(tmp_fd)
         try:
-            req = urllib.request.Request(cand, headers={"User-Agent": "StarRailMagicData-Updater/1.0"})
+            req = urllib.request.Request(cand, headers={"User-Agent": ua})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 total = int(resp.headers.get("Content-Length") or 0)
                 done = 0
+                t0 = time.monotonic()
+                if on_event:
+                    on_event(stage="downloading", mirror=label, downloaded=0, total=total, speed_bps=0.0)
                 with open(tmp_path, "wb") as out:
                     while True:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise DownloadCancelledError("已取消下载")
                         chunk = resp.read(65536)
                         if not chunk:
                             break
                         out.write(chunk)
                         done += len(chunk)
+                        elapsed = max(0.05, time.monotonic() - t0)
+                        speed_bps = done / elapsed
                         if on_progress:
                             on_progress(done, total)
+                        if on_event:
+                            on_event(stage="downloading", mirror=label, downloaded=done, total=total, speed_bps=speed_bps)
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("已取消下载")
+            if on_event:
+                on_event(stage="verifying", mirror=label, downloaded=done, total=total or done, speed_bps=0.0)
             if zipfile.is_zipfile(tmp_path):
+                with zipfile.ZipFile(tmp_path, "r") as zf:
+                    bad = zf.testzip()
+                    if bad is not None:
+                        raise ValueError(f"压缩包校验失败（文件损坏：{bad}）")
                 return tmp_path
             raise ValueError("下载的文件不是有效的 zip 压缩包")
+        except DownloadCancelledError:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
         except Exception as e:  # noqa: BLE001
             last_err = e
             try:

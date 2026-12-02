@@ -791,7 +791,10 @@
   const appUpdLive = $('#app-upd-live');
   const appUpdCheck = $('#app-upd-check');
   const appUpdGo = $('#app-upd-go');
+  const appUpdCancel = $('#app-upd-cancel');
+  const appUpdRetry = $('#app-upd-retry');
   const appUpdRollback = $('#app-upd-rollback');
+  const appUpdEmbeddedHint = $('#app-upd-embedded-hint');
   const appUpdReload = $('#app-upd-reload');
   const appUpdRestart = $('#app-upd-restart');
   const appUpdMeta = $('#app-upd-meta');
@@ -799,6 +802,10 @@
   const appUpdBarLbl = $('#app-upd-bar-lbl');
   const appUpdBarPct = $('#app-upd-bar-pct');
   const appUpdBarFill = $('#app-upd-bar-fill');
+  const appUpdBarMeta = $('#app-upd-bar-meta');
+  const appUpdBarSize = $('#app-upd-bar-size');
+  const appUpdBarSpeed = $('#app-upd-bar-speed');
+  const appUpdBarMirror = $('#app-upd-bar-mirror');
   const appUnconf = $('#app-unconf');
   const appNotes = $('#app-upd-notes');
   const appNotesTitle = $('#app-notes-title');
@@ -808,8 +815,34 @@
   const appHistCnt = $('#app-hist-cnt');
   const appHistList = $('#app-hist-list');
   const APP_CHECK_CACHE_KEY = 'sr.appCheckCache';
+  const isEmbeddedMode = () => document.documentElement.classList.contains('sr-embedded');
   let appUpdating = false;
   let appPollTimer = null;
+  let appMirrorOffset = 0;
+
+  function fmtBytes(n) {
+    const v = Number(n || 0);
+    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + ' MB';
+    if (v >= 1024) return (v / 1024).toFixed(0) + ' KB';
+    return Math.max(0, Math.round(v)) + ' B';
+  }
+  function fmtSpeed(bps) {
+    const v = Number(bps || 0);
+    if (v <= 0) return '';
+    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + ' MB/s';
+    if (v >= 1024) return (v / 1024).toFixed(0) + ' KB/s';
+    return Math.round(v) + ' B/s';
+  }
+
+  function applyEmbeddedUpdateGuard() {
+    if (!isEmbeddedMode()) return false;
+    if (appUpdGo) appUpdGo.hidden = true;
+    if (appUpdRollback) appUpdRollback.hidden = true;
+    if (appUpdRestart) appUpdRestart.hidden = true;
+    if (appUpdRetry) appUpdRetry.hidden = true;
+    if (appUpdEmbeddedHint) appUpdEmbeddedHint.hidden = false;
+    return true;
+  }
 
   function setAppLive(ok, text, busy, state) {
     if (appUpdLive) appUpdLive.textContent = text;
@@ -851,18 +884,38 @@
     return html;
   }
 
-  function setAppBar(show, label, pct) {
+  function setAppBar(show, label, pct, opts = {}) {
     if (!appUpdBar) return;
     appUpdBar.hidden = !show;
-    if (!show) return;
+    if (!show) {
+      if (appUpdBarFill) appUpdBarFill.classList.remove('indeterminate');
+      if (appUpdBarMeta) appUpdBarMeta.hidden = true;
+      return;
+    }
     if (appUpdBarLbl) appUpdBarLbl.textContent = label || '';
-    const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
-    if (appUpdBarPct) appUpdBarPct.textContent = p + '%';
-    if (appUpdBarFill) appUpdBarFill.style.width = p + '%';
+    const indeterminate = Boolean(opts.indeterminate) || pct === null || pct === undefined;
+    if (appUpdBarFill) {
+      appUpdBarFill.classList.toggle('indeterminate', indeterminate);
+      if (!indeterminate) {
+        const p = Math.max(0, Math.min(100, Number(pct) || 0));
+        appUpdBarFill.style.width = p.toFixed(1) + '%';
+      }
+    }
+    if (appUpdBarPct) {
+      appUpdBarPct.textContent = indeterminate ? '…' : Math.max(0, Math.min(100, Math.round(Number(pct) || 0))) + '%';
+    }
+    const sizeTxt = opts.sizeText || '';
+    const speedTxt = opts.speedText || '';
+    const mirrorTxt = opts.mirror ? `镜像：${opts.mirror}` : '';
+    if (appUpdBarSize) appUpdBarSize.textContent = sizeTxt;
+    if (appUpdBarSpeed) appUpdBarSpeed.textContent = speedTxt;
+    if (appUpdBarMirror) appUpdBarMirror.textContent = mirrorTxt;
+    if (appUpdBarMeta) appUpdBarMeta.hidden = !(sizeTxt || speedTxt || mirrorTxt);
   }
 
   function renderAppCheckResult(res) {
     if (!res) return;
+    const embedded = applyEmbeddedUpdateGuard();
     if (appVerBadge && res.current) appVerBadge.textContent = '当前 v' + res.current;
     if (res.configured === false) {
       if (appUnconf) appUnconf.hidden = false;
@@ -891,15 +944,24 @@
       }
       if (appUpdGo) {
         appUpdGo.textContent = `立即升级到 v${res.latest}`;
-        appUpdGo.hidden = false;
+        appUpdGo.hidden = embedded;
       }
       if (appUpdMeta) {
         const kindTxt = res.downloadKind === 'patch' ? '轻量补丁包' : 'GitHub 源码增量包';
         const sizeTxt = res.assetSize ? ` · ${(res.assetSize / 1024).toFixed(0)} KB` : '';
-        appUpdMeta.textContent = `${kindTxt}${sizeTxt}（自动保留本地立绘与数据）`;
+        appUpdMeta.textContent = embedded
+          ? '内嵌态下由 StarRailToolbox 统一管理本体更新与重启'
+          : `${kindTxt}${sizeTxt}（自动保留本地立绘与数据）`;
       }
       if (navUpdDot) navUpdDot.hidden = false;
-      setAppLive(true, `发现新版本 v${res.latest}（当前 v${res.current}），可一键升级`, false, 'ok');
+      setAppLive(
+        true,
+        embedded
+          ? `发现新版本 v${res.latest}（当前 v${res.current}），请由 StarRailToolbox 统一更新`
+          : `发现新版本 v${res.latest}（当前 v${res.current}），可一键升级`,
+        false,
+        'ok'
+      );
     } else {
       if (appVerDiff) appVerDiff.hidden = true;
       if (appUpdGo) appUpdGo.hidden = true;
@@ -948,9 +1010,10 @@
       const r = await fetch(API + '/app/status', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const s = await r.json();
+      const embedded = applyEmbeddedUpdateGuard();
       if (appVerBadge && s.current) appVerBadge.textContent = '当前 v' + s.current;
       if (appUpdRollback) {
-        const bk = s.backup && s.backup.available;
+        const bk = !embedded && s.backup && s.backup.available;
         appUpdRollback.hidden = !bk;
         if (bk && s.backup.fromVersion) {
           appUpdRollback.textContent = `回滚到 v${s.backup.fromVersion}`;
@@ -1001,22 +1064,40 @@
     }
   }
 
-  async function runAppUpdate() {
-    if (!API || appUpdating) return;
-    appUpdating = true;
-    if (appUpdReload) appUpdReload.hidden = true;
-    if (appUpdRestart) appUpdRestart.hidden = true;
-    setAppLive(true, '正在启动应用本体升级…', true, 'busy');
-    setAppBar(true, '准备下载更新包…', 5);
+  async function cancelAppUpdate() {
+    if (!API || !appUpdating) return;
+    if (appUpdCancel) appUpdCancel.disabled = true;
+    setAppLive(true, '正在取消下载…', true, 'busy');
     try {
-      const r = await fetch(API + '/app/update', {
+      await fetch(API + '/app/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
         body: '{}',
       });
+    } catch (e) { /* ignore */ }
+  }
+
+  async function runAppUpdate(mirrorOffset = 0) {
+    if (!API || appUpdating || isEmbeddedMode()) return;
+    appUpdating = true;
+    appMirrorOffset = Number(mirrorOffset || 0);
+    if (appUpdReload) appUpdReload.hidden = true;
+    if (appUpdRestart) appUpdRestart.hidden = true;
+    if (appUpdRetry) appUpdRetry.hidden = true;
+    if (appUpdCancel) { appUpdCancel.hidden = false; appUpdCancel.disabled = false; }
+    setAppLive(true, '正在连接镜像并启动升级…', true, 'busy');
+    setAppBar(true, '正在连接镜像…', null, { indeterminate: true });
+    try {
+      const r = await fetch(API + '/app/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
+        body: JSON.stringify({ mirrorOffset: appMirrorOffset }),
+      });
       const init = await r.json();
       if (!r.ok || !init.ok) {
         appUpdating = false;
+        if (appUpdCancel) appUpdCancel.hidden = true;
+        if (appUpdRetry) appUpdRetry.hidden = false;
         setAppBar(false);
         setAppLive(true, init.error || '无法启动升级', false, 'err');
         return;
@@ -1028,25 +1109,44 @@
           if (!pr.ok) return;
           const p = await pr.json();
           if (p.running) {
-            let pct = 15;
+            const stage = p.stage || 'connecting';
+            const dlDone = Number(p.downloadedBytes ?? p.dlDone ?? 0);
+            const dlTotal = Number(p.totalBytes ?? p.dlTotal ?? 0);
+            const speedTxt = fmtSpeed(p.speedBps);
+            const mirror = p.mirror || '';
             let lbl = p.stageLabel || '正在升级…';
-            if (p.stage === 'download') {
-              pct = p.dlTotal > 0 ? Math.min(70, Math.round((p.dlDone / p.dlTotal) * 70)) : 35;
-              const mb = (p.dlDone / 1024).toFixed(0) + ' KB';
-              lbl = p.dlTotal > 0
-                ? `下载更新包 ${mb} / ${(p.dlTotal / 1024).toFixed(0)} KB`
-                : `下载更新包 ${mb}…`;
-            } else if (p.stage === 'apply') {
-              pct = p.filesTotal > 0 ? 70 + Math.round((p.filesDone / p.filesTotal) * 28) : 80;
+            let pct = p.percent;
+            let sizeTxt = '';
+            let indet = false;
+            if (stage === 'connecting') {
+              indet = true;
+              pct = null;
+            } else if (stage === 'downloading') {
+              if (dlTotal > 0) {
+                sizeTxt = `${fmtBytes(dlDone)} / ${fmtBytes(dlTotal)}`;
+                pct = p.percent != null ? p.percent : Math.round((dlDone / dlTotal) * 100);
+              } else {
+                sizeTxt = `已下载 ${fmtBytes(dlDone)}`;
+                indet = true;
+                pct = null;
+              }
+            } else if (stage === 'verifying') {
+              if (dlTotal > 0) sizeTxt = `${fmtBytes(dlDone)} / ${fmtBytes(dlTotal)}`;
+              pct = 100;
+            } else if (stage === 'extracting') {
+              if (p.filesTotal > 0) sizeTxt = `文件 ${p.filesDone || 0} / ${p.filesTotal}`;
+              pct = p.percent != null ? p.percent : (p.filesTotal > 0 ? Math.round((p.filesDone / p.filesTotal) * 100) : 50);
             }
-            setAppBar(true, lbl, pct);
-            setAppLive(true, lbl, true, 'busy');
+            setAppBar(true, lbl, pct, { indeterminate: indet, sizeText: sizeTxt, speedText: speedTxt, mirror });
+            setAppLive(true, mirror ? `${lbl}（${mirror}）` : lbl, true, 'busy');
           } else {
             stopAppPolling();
             appUpdating = false;
+            if (appUpdCancel) appUpdCancel.hidden = true;
             const res = p.result || {};
             if (res.ok) {
-              setAppBar(true, '升级完成', 100);
+              if (appUpdRetry) appUpdRetry.hidden = true;
+              setAppBar(true, '升级完成', 100, { mirror: p.mirror || '' });
               setTimeout(() => setAppBar(false), 1200);
               try { localStorage.removeItem(APP_CHECK_CACHE_KEY); } catch (e) { /* ignore */ }
               if (res.alreadyLatest) {
@@ -1056,7 +1156,7 @@
                 if (appVerDiff) appVerDiff.hidden = true;
                 if (appUpdGo) appUpdGo.hidden = true;
                 if (navUpdDot) navUpdDot.hidden = true;
-                if (res.needRestart) {
+                if (res.needRestart && !isEmbeddedMode()) {
                   if (appUpdRestart) appUpdRestart.hidden = false;
                   setAppLive(true, `已升级到 v${res.toVersion}（更新了 ${res.updatedCount} 个文件），请重启服务生效`, false, 'ok');
                 } else {
@@ -1067,13 +1167,17 @@
               }
             } else {
               setAppBar(false);
-              setAppLive(true, res.error || p.error || '升级失败', false, 'err');
+              if (appUpdRetry && !isEmbeddedMode()) appUpdRetry.hidden = false;
+              const errMsg = res.error || p.error || (p.cancelled ? '已取消升级' : '升级失败');
+              setAppLive(true, errMsg, false, p.cancelled ? 'off' : 'err');
             }
           }
         } catch (e) { /* ignore */ }
-      }, 300);
+      }, 250);
     } catch (e) {
       appUpdating = false;
+      if (appUpdCancel) appUpdCancel.hidden = true;
+      if (appUpdRetry && !isEmbeddedMode()) appUpdRetry.hidden = false;
       setAppBar(false);
       setAppLive(true, '升级请求失败：' + e.message, false, 'err');
     }
@@ -1136,10 +1240,13 @@
   }
 
   if (appUpdCheck) appUpdCheck.addEventListener('click', () => checkAppUpdate(false));
-  if (appUpdGo) appUpdGo.addEventListener('click', runAppUpdate);
+  if (appUpdGo) appUpdGo.addEventListener('click', () => runAppUpdate(0));
+  if (appUpdCancel) appUpdCancel.addEventListener('click', cancelAppUpdate);
+  if (appUpdRetry) appUpdRetry.addEventListener('click', () => runAppUpdate(appMirrorOffset + 1));
   if (appUpdRollback) appUpdRollback.addEventListener('click', rollbackApp);
   if (appUpdReload) appUpdReload.addEventListener('click', () => location.reload());
   if (appUpdRestart) appUpdRestart.addEventListener('click', restartAppServer);
+  applyEmbeddedUpdateGuard();
   loadAppStatus(true);
 
   /* ---------- 遗器 ---------- */

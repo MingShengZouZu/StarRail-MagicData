@@ -117,6 +117,7 @@ UPDATE_LOCK = threading.Lock()   # 同一时间只允许一次更新
 STATE_LOCK = threading.Lock()
 APP_LOCK = threading.Lock()
 APP_STATE_LOCK = threading.Lock()
+APP_CANCEL_EVENT = threading.Event()
 INVENTORY_LOCK = threading.Lock()
 INVENTORY_PATH = os.path.join(ROOT, "data", "inventory.json")
 INVENTORY_REV = [0]
@@ -124,12 +125,20 @@ APP_STATE = {
     "running": False,
     "stage": "",
     "stageLabel": "",
+    "percent": 0.0,
+    "downloadedBytes": 0,
+    "totalBytes": 0,
+    "speedBps": 0.0,
+    "mirror": "",
+    "done": False,
+    "cancelled": False,
+    "mirrorOffset": 0,
     "dlDone": 0,
     "dlTotal": 0,
     "filesDone": 0,
     "filesTotal": 0,
     "result": None,
-    "error": "",
+    "error": None,
 }
 
 
@@ -207,42 +216,112 @@ def _set_app_state(**kw):
         APP_STATE.update(kw)
 
 
-def _run_app_update_worker(repo=None):
+def _run_app_update_worker(repo=None, mirror_offset=0):
     su = _load_self_update()
     tmp_zip = None
+    APP_CANCEL_EVENT.clear()
     try:
-        _set_app_state(running=True, stage="check", stageLabel="检查最新版本…",
-                       dlDone=0, dlTotal=0, filesDone=0, filesTotal=0, result=None, error="")
+        _set_app_state(
+            running=True, stage="connecting", stageLabel="正在检查最新版本…",
+            percent=0.0, downloadedBytes=0, totalBytes=0, speedBps=0.0,
+            mirror="", done=False, cancelled=False, mirrorOffset=int(mirror_offset or 0),
+            dlDone=0, dlTotal=0, filesDone=0, filesTotal=0, result=None, error=None,
+        )
         info = su.check_update(repo=repo)
+        if APP_CANCEL_EVENT.is_set():
+            raise su.DownloadCancelledError("用户已取消升级")
         if not info.get("ok"):
             raise RuntimeError(info.get("error") or "检查版本失败")
         if not info.get("configured"):
             raise RuntimeError(info.get("message") or "尚未绑定 GitHub 仓库")
         if not info.get("hasUpdate"):
-            _set_app_state(running=False, stage="done", stageLabel="当前已是最新版本",
-                           result={"ok": True, "alreadyLatest": True, "current": info.get("current")})
+            _set_app_state(
+                running=False, stage="done", stageLabel="当前已是最新版本",
+                percent=100.0, speedBps=0.0, done=True, error=None,
+                result={"ok": True, "alreadyLatest": True, "current": info.get("current")},
+            )
             return
         dl_url = info.get("downloadUrl")
         if not dl_url:
             raise RuntimeError("该 Release 没有可用的下载包")
         cfg = su.read_config()
-        _set_app_state(stage="download", stageLabel=f"下载更新包（{info.get('assetName') or info.get('tag')}）…")
+        asset_name = info.get("assetName") or info.get("tag") or "app-patch.zip"
+
+        def _on_dl_event(stage, mirror, downloaded, total, speed_bps):
+            if stage == "connecting":
+                _set_app_state(
+                    stage="connecting",
+                    stageLabel=f"正在连接镜像 {mirror}…",
+                    percent=None,
+                    downloadedBytes=0,
+                    totalBytes=0,
+                    speedBps=0.0,
+                    mirror=mirror,
+                    dlDone=0,
+                    dlTotal=0,
+                )
+            elif stage == "downloading":
+                pct = round((downloaded / total) * 100.0, 1) if total > 0 else None
+                _set_app_state(
+                    stage="downloading",
+                    stageLabel=f"正在下载 {asset_name}",
+                    percent=pct,
+                    downloadedBytes=downloaded,
+                    totalBytes=total,
+                    speedBps=round(speed_bps, 1),
+                    mirror=mirror,
+                    dlDone=downloaded,
+                    dlTotal=total,
+                )
+            elif stage == "verifying":
+                _set_app_state(
+                    stage="verifying",
+                    stageLabel=f"正在校验 {asset_name} 完整性…",
+                    percent=100.0,
+                    downloadedBytes=downloaded,
+                    totalBytes=total,
+                    speedBps=0.0,
+                    mirror=mirror,
+                    dlDone=downloaded,
+                    dlTotal=total,
+                )
+
         tmp_zip = su.download_release_zip(
             dl_url,
             mirrors=cfg.get("mirrors"),
-            on_progress=lambda done, total: _set_app_state(dlDone=done, dlTotal=total),
+            cancel_event=APP_CANCEL_EVENT,
+            on_event=_on_dl_event,
+            mirror_offset=int(mirror_offset or 0),
         )
-        _set_app_state(stage="apply", stageLabel="校验备份并写入程序文件…")
+        _set_app_state(stage="extracting", stageLabel="正在备份旧版本并解压写入…", percent=0.0, speedBps=0.0)
         res = su.apply_zip(
             tmp_zip,
             on_progress=lambda done, total, rel: _set_app_state(
-                filesDone=done, filesTotal=total, stageLabel=f"写入 {done}/{total} · {rel}"),
+                stage="extracting",
+                filesDone=done,
+                filesTotal=total,
+                percent=round((done / total) * 100.0, 1) if total > 0 else 50.0,
+                stageLabel=f"正在解压落盘 ({done}/{total}) · {rel}",
+            ),
         )
-        _set_app_state(running=False, stage="done", stageLabel="本体升级完成", result=res)
+        _set_app_state(
+            running=False, stage="done", stageLabel="本体升级完成",
+            percent=100.0, speedBps=0.0, done=True, error=None, result=res,
+        )
+    except su.DownloadCancelledError as e:
+        _set_app_state(
+            running=False, stage="error", stageLabel="已取消升级",
+            speedBps=0.0, done=True, cancelled=True, error=str(e),
+            result={"ok": False, "cancelled": True, "error": str(e)},
+        )
     except Exception as e:  # noqa: BLE001
-        _set_app_state(running=False, stage="error", stageLabel="升级失败", error=str(e),
-                       result={"ok": False, "error": str(e)})
+        _set_app_state(
+            running=False, stage="error", stageLabel="升级失败",
+            speedBps=0.0, done=True, cancelled=False, error=str(e),
+            result={"ok": False, "error": str(e)},
+        )
     finally:
+        APP_CANCEL_EVENT.clear()
         if tmp_zip and os.path.isfile(tmp_zip):
             try:
                 os.remove(tmp_zip)
@@ -912,8 +991,18 @@ class Handler(BaseHTTPRequestHandler):
             if not APP_LOCK.acquire(blocking=False):
                 return self._json(409, {"ok": False, "busy": True, "error": "应用本体更新正在进行中"})
             repo = body.get("repo") if isinstance(body, dict) else None
-            threading.Thread(target=_run_app_update_worker, args=(repo,), daemon=True).start()
-            return self._json(202, {"ok": True, "started": True})
+            mirror_offset = int(body.get("mirrorOffset") or 0) if isinstance(body, dict) else 0
+            threading.Thread(target=_run_app_update_worker, args=(repo, mirror_offset), daemon=True).start()
+            return self._json(202, {"ok": True, "started": True, "mirrorOffset": mirror_offset})
+        if path == "/api/app/cancel":
+            if not self._guard():
+                return
+            with APP_STATE_LOCK:
+                running = bool(APP_STATE.get("running"))
+            if not running:
+                return self._json(200, {"ok": True, "cancelled": False, "message": "当前没有运行中的本体更新"})
+            APP_CANCEL_EVENT.set()
+            return self._json(200, {"ok": True, "cancelled": True})
         if path == "/api/app/rollback":
             if not self._guard():
                 return

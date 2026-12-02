@@ -254,6 +254,36 @@ def main():
         else:
             os.environ["STARRAIL_HUB_HOME"] = orig_env
 
+    # 9) module.json 12 必填键与版本号三处一致 + 自更新取消机制（CONTRACT §6.1 / §5.4）
+    import starrail_data as _sd_pkg
+    with open(os.path.join(ROOT, "module.json"), encoding="utf-8") as f:
+        mod_meta = json.load(f)
+    req_mod_keys = {
+        "id", "name", "version", "type", "description", "repo",
+        "port", "exe", "icon", "requires", "optional", "supportsEmbed",
+    }
+    missing_keys = sorted(req_mod_keys - set(mod_meta.keys()))
+    ver_file = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
+    check(
+        "module.json 含全部 12 必填键且 version 与 VERSION/pyproject 一致",
+        not missing_keys and mod_meta["version"] == ver_file == _sd_pkg.__version__,
+        f"missing={missing_keys}, mod={mod_meta.get('version')}, ver={ver_file}",
+    )
+    import threading as _thr
+    _su_mod = srv_mod._load_self_update()
+    ev = _thr.Event()
+    ev.set()
+    cancelled_ok = False
+    try:
+        _su_mod.download_release_zip("https://example.invalid/test.zip", mirrors=[""], cancel_event=ev)
+    except _su_mod.DownloadCancelledError:
+        cancelled_ok = True
+    check(
+        "self_update 支持 cancel_event 立即中断与镜像名称解析",
+        cancelled_ok and _su_mod._mirror_label("https://ghproxy.net/") == "ghproxy.net"
+        and "直连" in _su_mod._mirror_label(""),
+    )
+
     print("\n".join(results))
     failed = sum(1 for r in results if r.startswith("FAIL"))
     print("\n%s (%d checks)" % ("ALL PASS" if failed == 0 else "%d FAILED" % failed, len(results)))
