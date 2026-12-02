@@ -121,28 +121,28 @@ if(new URLSearchParams(location.search).get('embedded')==='1'||window.self!==win
       <p class="hint">4 条高频实用技巧，随时可点顶栏右上角「?」查看。</p>
       <ul class="help-list">
         <li>
-          <span class="help-ico">🔍</span>
+          <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></span>
           <div>
             <b>点击立绘看高清大图</b>
             <p>角色详情点左侧半身图可展开全身立绘；光锥列表点左侧图标直接看大图、点文字看详情（详情中再点图标看大图，关闭后自动回到详情）。</p>
           </div>
         </li>
         <li>
-          <span class="help-ico">+</span>
+          <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4"/><path d="M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></svg></span>
           <div>
-            <b>扩展模块与一键带入</b>
-            <p>在顶栏「模块」中心安装独立养成计算器（StarRailCalc）后，卡片与详情页将显示「+」入口，可一键传送角色、光锥与遗器。</p>
+            <b>StarRailCore 共享底库</b>
+            <p>角色、光锥、遗器与高清立绘均单向读取共享目录 <code>&lt;dataRoot&gt;/data/</code>，可在顶栏「更新」页一键同步底库或切换目录。</p>
           </div>
         </li>
         <li>
-          <span class="help-ico">🌳</span>
+          <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="3" r="1.6"/><circle cx="3.5" cy="12" r="1.6"/><circle cx="12.5" cy="12" r="1.6"/><path d="M8 4.6V8m0 0L4.7 10.8M8 8l3.3 2.8"/></svg></span>
           <div>
             <b>交互式行迹图调级</b>
-            <p>多级技能通过节点两侧 <b>+ / −</b> 按钮调整等级，小属性与额外能力节点可直接双击快速点亮或取消，材料与体力实时联动。</p>
+            <p>多级技能通过节点两侧 <b>+ / −</b> 按钮调整等级，小属性与额外能力节点可直接双击快速点亮或取消，材料消耗实时联动。</p>
           </div>
         </li>
         <li>
-          <span class="help-ico">⌨</span>
+          <span class="help-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8.5" rx="1.6"/><path d="M4 7h1m2 0h2m2 0h1M4.5 9.8h7"/></svg></span>
           <div>
             <b>键盘快捷操作</b>
             <p>任意页面按 <kbd>/</kbd> 立即聚焦搜索框；按 <kbd>Esc</kbd> 逐层关闭大图、弹窗或返回上一页。</p>
