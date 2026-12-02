@@ -1,15 +1,21 @@
-<p align="left">
-  <img src="web/assets/app.svg" alt="StarRailMagicData Icon" width="64" height="64" align="left" />
-</p>
+<div align="center">
 
-# StarRailMagicData · 崩铁奇妙数据库
+<img src="web/assets/app.svg" alt="StarRailMagicData" width="84" height="84" />
 
-[![Latest Release](https://img.shields.io/github/v/release/MingShengZouZu/StarRailMagicData?style=flat-square&color=e4c378)](https://github.com/MingShengZouZu/StarRailMagicData/releases)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-6ea8fe?style=flat-square)](https://github.com/MingShengZouZu/StarRailMagicData/releases)
-[![License](https://img.shields.io/github/license/MingShengZouZu/StarRailMagicData?style=flat-square)](LICENSE)
+# ✦ StarRailMagicData
+
+**【StarRailHub 生态】《崩坏：星穹铁道》纯视觉图鉴与数据观察前端**
+
+角色 / 光锥 / 遗器全维度图鉴 · 交互式星轨行迹树 · 高清立绘沉浸浏览 · 零内置数据单向消费 `StarRailCore`
+
+[![Release](https://img.shields.io/github/v/release/MingShengZouZu/StarRailMagicData?style=flat-square&color=e4c378&label=Release)](https://github.com/MingShengZouZu/StarRailMagicData/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-6ea8fe?style=flat-square)](https://github.com/MingShengZouZu/StarRailMagicData/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/MingShengZouZu/StarRailMagicData/ci.yml?style=flat-square&label=CI)](https://github.com/MingShengZouZu/StarRailMagicData/actions)
+[![License](https://img.shields.io/badge/License-MIT-8f9bb2?style=flat-square)](LICENSE)
 
-**StarRailHub 生态的纯视觉图鉴与数据观察前端** —— 专注《崩坏：星穹铁道》角色、光锥、遗器、交互式行迹星图与高清立绘的沉浸式浏览体验；零内置游戏数据、零内置美术素材、零计算逻辑，完全单向消费 0 号纯数据底库 `StarRailCore`。
+[界面预览](#1-界面预览) · [生态全家桶](#2-starrailhub-生态全家桶导航) · [核心功能与边界](#3-核心功能与解耦边界) · [快速开始](#4-快速开始普通用户) · [开发与打包](#5-目录结构与开发测试打包)
+
+</div>
 
 ---
 
@@ -48,8 +54,8 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | **`StarRailMagicData`（当前仓库）** | [MingShengZouZu/StarRailMagicData](https://github.com/MingShengZouZu/StarRailMagicData) | 纯视觉图鉴观察前端（角色 / 光锥 / 遗器 / 行迹图） | `127.0.0.1:8731` |
 | `StarRailCore` | [MingShengZouZu/StarRailCore](https://github.com/MingShengZouZu/StarRailCore) | 0 号纯数据底库与三层按需分包、全生态契约总源 | 无 |
-| `StarRailToolbox` | [MingShengZouZu/StarRail-Toolbox](https://github.com/MingShengZouZu/StarRail-Toolbox) | 可选模块管家、多源下载器与多标签内嵌工作台 | `127.0.0.1:8730` |
-| `StarRailCalc` | [MingShengZouZu/StarRail-Calc](https://github.com/MingShengZouZu/StarRail-Calc) | 独立养成材料计算与刷取规划工作台 | `127.0.0.1:8732` |
+| `StarRailToolbox` | [MingShengZouZu/StarRailToolbox](https://github.com/MingShengZouZu/StarRailToolbox) | 可选模块管家、多源下载器与多标签内嵌工作台 | `127.0.0.1:8730` |
+| `StarRailCalc` | [MingShengZouZu/StarRailCalc](https://github.com/MingShengZouZu/StarRailCalc) | 独立养成材料计算与刷取规划工作台 | `127.0.0.1:8732` |
 | `StarRailOCR` | [MingShengZouZu/StarRailOCR](https://github.com/MingShengZouZu/StarRailOCR) | 零点击背包材料与开拓力 OCR 识别工具 | `127.0.0.1:8733` |
 | `StarRailRunner` | *即将公开* | 自动化执行器前端（驱动外部小助手刷本） | `127.0.0.1:8734` |
 
@@ -69,7 +75,7 @@ flowchart TB
 ## 4. 快速开始（普通用户）
 
 ### 方式 A：通过 `StarRailToolbox` 一键安装（推荐）
-1. 启动 [StarRailToolbox](https://github.com/MingShengZouZu/StarRail-Toolbox/releases)，在「模块商店」一键安装 `StarRailMagicData`。
+1. 启动 [StarRailToolbox](https://github.com/MingShengZouZu/StarRailToolbox/releases)，在「模块商店」一键安装 `StarRailMagicData`。
 2. Toolbox 会自动按需拉取并校验 `StarRailCore` 三层底库（`core-meta`、`icons-common`、`art-hd`）落盘至 `<dataRoot>/data/`。
 3. 直接在 Toolbox 多标签页内打开，或切换为独立窗口运行。
 
