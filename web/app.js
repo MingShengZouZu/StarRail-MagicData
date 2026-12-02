@@ -756,23 +756,6 @@
     } else if (appNotes) {
       appNotes.hidden = true;
     }
-    const hist = Array.isArray(res.history) ? res.history : [];
-    if (appHist && hist.length) {
-      appHist.hidden = false;
-      if (appHistCnt) appHistCnt.textContent = `最近 ${hist.length} 版`;
-      if (appHistList) {
-        appHistList.innerHTML = hist.map(h => `
-          <div class="app-hist-item">
-            <div class="app-hist-head">
-              <b>${esc(h.name || ('v' + h.version))}</b>
-              <span>${esc(h.publishedAt || '')}${h.htmlUrl ? ` · <a href="${esc(h.htmlUrl)}" target="_blank" rel="noopener">查看 ↗</a>` : ''}</span>
-            </div>
-            <div class="app-notes-body">${renderReleaseNotesMd(h.notes)}</div>
-          </div>`).join('');
-      }
-    } else if (appHist) {
-      appHist.hidden = true;
-    }
   }
 
   function stopAppPolling() {
@@ -1018,6 +1001,28 @@
     }, 400);
   }
 
+  async function openExternalUrl(url) {
+    const u = String(url || '').trim();
+    if (!u || !/^https?:\/\//i.test(u)) return;
+    if (API) {
+      try {
+        const r = await fetch(API + '/open-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
+          body: JSON.stringify({ url: u }),
+        });
+        if (r.ok) return;
+      } catch (e) { /* fallback */ }
+    }
+    window.open(u, '_blank', 'noopener');
+  }
+
+  if (appGhLink) {
+    appGhLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      openExternalUrl(appGhLink.getAttribute('href'));
+    });
+  }
   if (appUpdCheck) appUpdCheck.addEventListener('click', () => checkAppUpdate(false));
   if (appUpdGo) appUpdGo.addEventListener('click', () => runAppUpdate(0));
   if (appUpdCancel) appUpdCancel.addEventListener('click', cancelAppUpdate);

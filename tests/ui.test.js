@@ -554,7 +554,7 @@ async function traceTests() {
     && !doc.querySelector('#modules')
     && !doc.querySelector('#calc')
     && !doc.body.classList.contains('no-calc-mod'));
-  check('更新页为极简双卡片且含底库同步按钮（零旧 update.py / 来源大卡片）',
+  check('更新页为极简双卡片且含底库同步按钮（零旧 update.py / 来源大卡片 / target="_blank"）',
     !!doc.querySelector('#app-upd-panel')
     && !!doc.querySelector('#hub-root-panel #hub-root-path')
     && !!doc.querySelector('#hub-root-panel #hub-root-pick')
@@ -562,7 +562,8 @@ async function traceTests() {
     && !!doc.querySelector('#hub-root-panel #core-ver-badge')
     && !doc.querySelector('#upd-log')
     && !doc.querySelector('#upd-diff')
-    && !doc.querySelector('.src-grid'));
+    && !doc.querySelector('.src-grid')
+    && !doc.querySelector('#update a[target="_blank"]'));
 }
 
 liveTests().then(() => traceTests()).then(() => {

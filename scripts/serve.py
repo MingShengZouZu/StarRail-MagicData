@@ -1127,6 +1127,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "cancelled": False, "message": "当前没有运行中的底库同步"})
             CORE_CANCEL_EVENT.set()
             return self._json(200, {"ok": True, "cancelled": True})
+        if path == "/api/open-url":
+            if not self._guard():
+                return
+            body, err = self._read_json_body()
+            if err:
+                return self._json(err[0], {"ok": False, "error": err[1]})
+            url = str((body or {}).get("url") or "").strip() if isinstance(body, dict) else ""
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme not in ("https", "http") or not parsed.netloc:
+                return self._json(400, {"ok": False, "error": "仅允许打开合法的 http/https 链接"})
+            try:
+                webbrowser.open(url)
+                return self._json(200, {"ok": True, "url": url})
+            except Exception as e:
+                return self._json(500, {"ok": False, "error": str(e)})
         if path == "/api/app/rollback":
             if not self._guard():
                 return
