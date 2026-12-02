@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="web/assets/app.svg" alt="StarRailMagicData Icon" width="64" height="64" align="left" />
+</p>
+
 # StarRailMagicData · 崩铁奇妙数据库
 
 [![Latest Release](https://img.shields.io/github/v/release/MingShengZouZu/StarRailMagicData?style=flat-square&color=e4c378)](https://github.com/MingShengZouZu/StarRailMagicData/releases)
@@ -9,12 +13,20 @@
 
 ---
 
-## 1. 界面与设计基准
+## 1. 界面预览
 
-本应用遵循 **StarRailHub Design System v1**（星穹黑金智库风，详见 [docs/CONTRACT.md §8](docs/CONTRACT.md)）：
-- 深空黑曜石底色（`#080b14`）+ 香槟星轨金主色（`#e4c378`）+ 科技蓝辅助光效（`#6ea8fe`）
-- 无边框独立桌面窗口（Edge WebView2 + GPU 合成动效），同时原生支持 `StarRailToolbox` 多标签页内嵌（`--no-gui` + `?embedded=1`）
-- 三层按需降级：缺失 `art-hd` 时自动回退 `icons-common` 128×128 图标并弹出可关闭横幅；缺失 `core-meta` 时展示目录引导页，永不白屏崩溃
+遵循 **StarRailHub Design System v1**（星穹黑金智库风，详见 [docs/CONTRACT.md §8](docs/CONTRACT.md)），原生支持无边框独立桌面端与 `StarRailToolbox` 多标签内嵌模式：
+
+| 角色图鉴首页（94 名角色多维检索） | 角色详情页（高清立绘 / 养成材料 / 刷取路线） |
+| :---: | :---: |
+| ![角色图鉴首页](docs/screenshots/home.png) | ![角色详情页](docs/screenshots/detail.png) |
+
+<details>
+<summary>展开查看：交互式星轨行迹树</summary>
+
+![交互式星轨行迹树](docs/screenshots/trace.png)
+
+</details>
 
 ---
 
