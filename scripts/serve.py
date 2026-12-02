@@ -118,9 +118,26 @@ STATE_LOCK = threading.Lock()
 APP_LOCK = threading.Lock()
 APP_STATE_LOCK = threading.Lock()
 APP_CANCEL_EVENT = threading.Event()
+CORE_LOCK = threading.Lock()
+CORE_STATE_LOCK = threading.Lock()
+CORE_CANCEL_EVENT = threading.Event()
 INVENTORY_LOCK = threading.Lock()
 INVENTORY_PATH = os.path.join(ROOT, "data", "inventory.json")
 INVENTORY_REV = [0]
+CORE_STATE = {
+    "running": False,
+    "stage": "",
+    "stageLabel": "",
+    "percent": 0.0,
+    "downloadedBytes": 0,
+    "totalBytes": 0,
+    "speedBps": 0.0,
+    "mirror": "",
+    "done": False,
+    "cancelled": False,
+    "result": None,
+    "error": None,
+}
 APP_STATE = {
     "running": False,
     "stage": "",
@@ -148,6 +165,89 @@ def _load_self_update():
         sys.path.insert(0, scripts_dir)
     import self_update  # noqa: PLC0415
     return self_update
+
+
+def _load_core_sync():
+    scripts_dir = os.path.join(ROOT, "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import core_sync  # noqa: PLC0415
+    return core_sync
+
+
+def _set_core_state(**kw):
+    with CORE_STATE_LOCK:
+        CORE_STATE.update(kw)
+
+
+def _run_core_sync_worker(mirror_offset=0):
+    cs = _load_core_sync()
+    hub = _load_hub()
+    su = _load_self_update()
+    CORE_CANCEL_EVENT.clear()
+    try:
+        _set_core_state(
+            running=True, stage="connecting", stageLabel="正在连接 StarRailCore 镜像…",
+            percent=None, downloadedBytes=0, totalBytes=0, speedBps=0.0,
+            mirror="", done=False, cancelled=False, result=None, error=None,
+        )
+        dr = hub.get_data_root()
+        if not dr:
+            raise RuntimeError("尚未配置共享数据目录 <dataRoot>，请先点击「切换目录…」选择目录")
+        hub.ensure_layout(dr)
+        data_dir = hub.get_core_data_dir(dr) or os.path.join(dr, "data")
+        requires = ["core-meta", "icons-common", "art-hd"]
+        mod_path = os.path.join(ROOT, "module.json")
+        if os.path.isfile(mod_path):
+            try:
+                with open(mod_path, encoding="utf-8") as f:
+                    req = json.load(f).get("requires")
+                if isinstance(req, list) and req:
+                    requires = [str(x) for x in req]
+            except Exception:
+                pass
+        cfg = su.read_config()
+
+        def _on_ev(stage, stage_label="", mirror="", percent=None, downloaded=0, total=0, speed_bps=0.0):
+            _set_core_state(
+                stage=stage,
+                stageLabel=stage_label,
+                mirror=mirror,
+                percent=percent,
+                downloadedBytes=int(downloaded or 0),
+                totalBytes=int(total or 0),
+                speedBps=round(float(speed_bps or 0.0), 1),
+            )
+
+        res = cs.sync_core_packs(
+            data_dir=data_dir,
+            requires=requires,
+            app_version=su.read_version(),
+            mirrors=cfg.get("mirrors"),
+            mirror_offset=int(mirror_offset or 0),
+            cancel_event=CORE_CANCEL_EVENT,
+            on_event=_on_ev,
+        )
+        _set_core_state(
+            running=False, stage="done", stageLabel="StarRailCore 底库同步完成",
+            percent=100.0, speedBps=0.0, mirror=res.get("mirror", ""),
+            done=True, cancelled=False, error=None, result=res,
+        )
+    except cs.SyncCancelledError as e:
+        _set_core_state(
+            running=False, stage="error", stageLabel="已取消底库同步",
+            speedBps=0.0, done=True, cancelled=True, error=str(e),
+            result={"ok": False, "cancelled": True, "error": str(e)},
+        )
+    except Exception as e:  # noqa: BLE001
+        _set_core_state(
+            running=False, stage="error", stageLabel="底库同步失败",
+            speedBps=0.0, done=True, cancelled=False, error=str(e),
+            result={"ok": False, "error": str(e)},
+        )
+    finally:
+        CORE_CANCEL_EVENT.clear()
+        CORE_LOCK.release()
 
 
 def _load_hub():
@@ -790,6 +890,10 @@ class Handler(BaseHTTPRequestHandler):
             with APP_STATE_LOCK:
                 prog = dict(APP_STATE)
             return self._json(200, {"ok": True, **prog})
+        if path == "/api/core/progress":
+            with CORE_STATE_LOCK:
+                prog = dict(CORE_STATE)
+            return self._json(200, {"ok": True, **prog})
         if path == "/api/hub/status":
             try:
                 hub = _load_hub()
@@ -1002,6 +1106,26 @@ class Handler(BaseHTTPRequestHandler):
             if not running:
                 return self._json(200, {"ok": True, "cancelled": False, "message": "当前没有运行中的本体更新"})
             APP_CANCEL_EVENT.set()
+            return self._json(200, {"ok": True, "cancelled": True})
+        if path == "/api/core/sync":
+            if not self._guard():
+                return
+            body, err = self._read_json_body()
+            if err:
+                return self._json(err[0], {"ok": False, "error": err[1]})
+            if not CORE_LOCK.acquire(blocking=False):
+                return self._json(409, {"ok": False, "busy": True, "error": "StarRailCore 底库同步正在进行中"})
+            mirror_offset = int(body.get("mirrorOffset") or 0) if isinstance(body, dict) else 0
+            threading.Thread(target=_run_core_sync_worker, args=(mirror_offset,), daemon=True).start()
+            return self._json(202, {"ok": True, "started": True, "mirrorOffset": mirror_offset})
+        if path == "/api/core/cancel":
+            if not self._guard():
+                return
+            with CORE_STATE_LOCK:
+                running = bool(CORE_STATE.get("running"))
+            if not running:
+                return self._json(200, {"ok": True, "cancelled": False, "message": "当前没有运行中的底库同步"})
+            CORE_CANCEL_EVENT.set()
             return self._json(200, {"ok": True, "cancelled": True})
         if path == "/api/app/rollback":
             if not self._guard():

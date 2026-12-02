@@ -554,9 +554,15 @@ async function traceTests() {
     && !doc.querySelector('#modules')
     && !doc.querySelector('#calc')
     && !doc.body.classList.contains('no-calc-mod'));
-  check('更新页含 StarRailHub 共享数据目录配置面板',
-    !!doc.querySelector('#hub-root-panel #hub-root-path')
-    && !!doc.querySelector('#hub-root-panel #hub-root-pick'));
+  check('更新页为极简双卡片且含底库同步按钮（零旧 update.py / 来源大卡片）',
+    !!doc.querySelector('#app-upd-panel')
+    && !!doc.querySelector('#hub-root-panel #hub-root-path')
+    && !!doc.querySelector('#hub-root-panel #hub-root-pick')
+    && !!doc.querySelector('#hub-root-panel #core-sync-btn')
+    && !!doc.querySelector('#hub-root-panel #core-ver-badge')
+    && !doc.querySelector('#upd-log')
+    && !doc.querySelector('#upd-diff')
+    && !doc.querySelector('.src-grid'));
 }
 
 liveTests().then(() => traceTests()).then(() => {

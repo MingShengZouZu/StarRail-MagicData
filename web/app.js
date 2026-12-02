@@ -90,14 +90,7 @@
   const lcView = $('#lightcones'), lcGrid = $('#lc-grid'), lcEmpty = $('#lc-empty'), lcq = $('#lcq');
   const lcFilters = $('#lc-filters'), lcCount = $('#lc-count'), lcModal = $('#lc-modal'), lcArtModal = $('#lc-art-modal');
   const relicsView = $('#relics'), relicGrid = $('#relic-grid'), relicFilters = $('#relic-filters'), relicCount = $('#relic-count'), relicEmpty = $('#relic-empty'), rq = $('#rq'), relicModal = $('#relic-modal');
-  const upd = $('#update'), updVer = $('#upd-ver'), updLog = $('#upd-log');
-  const updRun = $('#upd-run'), updOff = $('#upd-offline'), updChk = $('#upd-check'), updTrace = $('#upd-trace');
-  const updNoIcons = $('#upd-no-icons'), updWithRelics = $('#upd-with-relics');
-  const updDot = $('#upd-dot'), updTimer = $('#upd-timer'), updReload = $('#upd-reload'), updCancel = $('#upd-cancel');
-  const updSteps = $('#upd-steps'), updDiff = $('#upd-diff'), updConsole = $('#upd-console');
-  const updSubbar = $('#upd-subbar'), updSubLbl = $('#upd-sub-lbl'), updSubPct = $('#upd-sub-pct'), updSubFill = $('#upd-sub-fill');
-  const updOutTitle = $('#upd-out-title'), updOutCopy = $('#upd-out-copy'), updOutClose = $('#upd-out-close');
-  const updLive = $('#upd-live'), updOut = $('#upd-out');
+  const upd = $('#update'), updVer = $('#upd-ver');
   const navlinks = [...document.querySelectorAll('.navlink')];
 
   const filterState = { rarity: 0, element: '', path: '' };
@@ -281,11 +274,31 @@
     if (detailCtrl) detailCtrl.render(c);
   }
 
-  /* ---------- 更新页 ---------- */
+  /* ---------- 更新与底库（极简双卡片） ---------- */
+  const API = (() => {
+    if (!/^https?:$/.test(location.protocol)) return null;
+    return location.origin + '/api';
+  })();
   const hubRootPathEl = $('#hub-root-path');
   const hubRootPickBtn = $('#hub-root-pick');
   const hubRootMsgEl = $('#hub-root-msg');
+  const coreVerBadge = $('#core-ver-badge');
+  const coreSyncBtn = $('#core-sync-btn');
+  const coreSyncCancel = $('#core-sync-cancel');
+  const coreSyncRetry = $('#core-sync-retry');
+  const coreSyncReload = $('#core-sync-reload');
+  const coreSyncBar = $('#core-sync-bar');
+  const coreSyncBarLbl = $('#core-sync-bar-lbl');
+  const coreSyncBarPct = $('#core-sync-bar-pct');
+  const coreSyncBarFill = $('#core-sync-bar-fill');
+  const coreSyncBarMeta = $('#core-sync-bar-meta');
+  const coreSyncBarSize = $('#core-sync-bar-size');
+  const coreSyncBarSpeed = $('#core-sync-bar-speed');
+  const coreSyncBarMirror = $('#core-sync-bar-mirror');
   let hubDefaultSuggested = '';
+  let coreSyncing = false;
+  let corePollTimer = null;
+  let coreMirrorOffset = 0;
   const hubPacksEl = $('#hub-packs');
   const coreArtBanner = $('#core-art-banner');
   const coreArtClose = $('#core-art-close');
@@ -296,8 +309,14 @@
   function renderCorePacks(corePacks) {
     if (!corePacks || typeof corePacks !== 'object') return;
     const packs = corePacks.packs || {};
+    const mf = corePacks.manifest;
+    if (coreVerBadge) {
+      coreVerBadge.textContent = mf && mf.version
+        ? `v${mf.version}${mf.gameVersion ? ' · ' + mf.gameVersion : ''}`
+        : '未检测版本';
+    }
     if (hubPacksEl) {
-      const itemsHtml = [
+      hubPacksEl.innerHTML = [
         ['core-meta', '核心数据'],
         ['icons-common', '通用图标'],
         ['art-hd', '高清立绘'],
@@ -305,11 +324,6 @@
         const ok = !!packs[k];
         return `<span class="hub-pack-pill ${ok ? 'ok' : 'miss'}"><i></i>${lbl} <code>${k}</code> · ${ok ? '已就绪' : '未安装'}</span>`;
       }).join('');
-      const mf = corePacks.manifest;
-      const mfTag = mf && mf.version
-        ? `<span class="hub-pack-pill mf">StarRailCore v${esc(mf.version)}${mf.gameVersion ? ' · ' + esc(mf.gameVersion) : ''}</span>`
-        : '';
-      hubPacksEl.innerHTML = itemsHtml + mfTag;
       hubPacksEl.hidden = false;
     }
     if (coreArtBanner) {
@@ -321,8 +335,9 @@
   async function loadHubRootStatus() {
     if (!hubRootPathEl) return;
     if (!API || typeof fetch !== 'function') {
-      hubRootPathEl.textContent = '静态预览模式（请通过桌面版或 serve.py 启动后配置）';
+      hubRootPathEl.textContent = '静态预览模式（请通过桌面版或本地服务启动后配置）';
       if (hubRootPickBtn) hubRootPickBtn.disabled = true;
+      if (coreSyncBtn) coreSyncBtn.disabled = true;
       return;
     }
     try {
@@ -331,8 +346,9 @@
       const d = await r.json();
       if (!d || !d.ok) return;
       hubDefaultSuggested = d.defaultSuggested || '';
-      hubRootPathEl.textContent = d.dataRoot || '未配置（当前回退程序目录，建议点击右侧选择共享目录）';
+      hubRootPathEl.textContent = d.dataRoot || '未配置（请先点击「切换目录…」选择共享目录）';
       if (hubRootPickBtn) hubRootPickBtn.disabled = false;
+      if (coreSyncBtn) coreSyncBtn.disabled = coreSyncing;
       if (d.corePacks) renderCorePacks(d.corePacks);
     } catch (e) { /* ignore */ }
   }
@@ -393,394 +409,157 @@
   function renderUpdate() {
     loadHubRootStatus();
     const m = D.meta || {};
-    const cell = (k, v) => `<div class="vcell"><span class="k">${k}</span><span class="v">${v}</span></div>`;
     if (updVer) {
-      updVer.innerHTML =
-        cell('数据版本', esc(m.generatedAt || '未知')) +
-        cell('角色', `${D.characters.length} 个`) +
-        cell('光锥', `${D.lightCones.length} 个`) +
-        cell('材料', `${D.items ? Object.keys(D.items).length : 0} 种`) +
-        cell('遗器', `${(D.relics || []).length} 套`);
+      const parts = [
+        `${D.characters.length} 角色`,
+        `${D.lightCones.length} 光锥`,
+        `${(D.relics || []).length} 遗器`,
+      ];
+      if (m.generatedAt) parts.push(m.generatedAt);
+      updVer.textContent = parts.join(' · ');
     }
+  }
 
-    if (!updLog) return;
-    const log = window.SR_UPDATE_LOG || [];
-    if (!log.length) {
-      updLog.innerHTML = `<p class="hint">还没有更新记录。跑一次 <code>python scripts/update.py</code> 后，这里会列出每次更新的时间、模式和新增内容。</p>`;
+  function setCoreBar(show, label, pct, opts = {}) {
+    if (!coreSyncBar) return;
+    coreSyncBar.hidden = !show;
+    if (!show) {
+      if (coreSyncBarFill) coreSyncBarFill.classList.remove('indeterminate');
+      if (coreSyncBarMeta) coreSyncBarMeta.hidden = true;
       return;
     }
-    const LIMIT = 4;
-    const expanded = updLog.dataset.all === '1';
-    const shown = expanded ? log : log.slice(0, LIMIT);
-    const modeLabel = { offline: '离线重建', trace: '行迹重建', online: '在线更新' };
-    updLog.innerHTML = `<ol class="loglist">` + shown.map(e => {
-      const ch = e.changes || {};
-      const keys = ['characters', 'lightCones', 'items', 'relics'];
-      const added = keys.flatMap(k => ((ch[k] || {}).added || []));
-      const removed = keys.flatMap(k => ((ch[k] || {}).removed || []));
-      const mClass = e.mode === 'trace' ? 'trace' : (e.mode === 'offline' ? '' : 'online');
-      const chips = [
-        ...added.slice(0, 8).map(n => `<span class="log-chip">+ ${esc(n)}</span>`),
-        ...removed.slice(0, 4).map(n => `<span class="log-chip rem">- ${esc(n)}</span>`),
-      ].join('');
-      const countsTxt = e.mode === 'trace'
-        ? '仅重建 web/trace-data.js'
-        : `角色 ${e.before.characters}→${e.after.characters} · 光锥 ${e.before.lightCones}→${e.after.lightCones} · 材料 ${e.before.items}→${e.after.items}${e.after.relics !== undefined ? ` · 遗器 ${e.before.relics}→${e.after.relics}` : ''}`;
-      return `<li class="logitem">
-        <div class="loghead"><b>${esc(e.at)}</b>
-          <span class="log-badge ${mClass}">${modeLabel[e.mode] || '在线更新'}</span>
-          ${e.validate ? `<span class="log-badge ok">${esc(e.validate)}</span>` : ''}
-          <span class="hint">${countsTxt}</span>
-        </div>
-        ${chips ? `<div class="log-chips">${chips}</div>` : (e.mode !== 'trace' ? `<div class="hint">新增 ${added.length} 个实体</div>` : '')}
-      </li>`;
-    }).join('') + `</ol>` + (log.length > LIMIT
-      ? `<button class="btn ghost sm" id="log-more">${expanded ? '收起' : `展开全部 ${log.length} 条`}</button>`
-      : '');
-    const more = document.getElementById('log-more');
-    if (more) more.onclick = () => {
-      updLog.dataset.all = expanded ? '' : '1';
-      renderUpdate();
-      if (expanded) updLog.scrollIntoView({ block: 'nearest' });
-    };
-  }
-
-  /* ---------- 更新服务（serve.py） ---------- */
-  const API = (() => {
-    if (!/^https?:$/.test(location.protocol)) return null;
-    return location.origin + '/api';
-  })();
-  let updating = false;
-  let pollTimer = null;
-
-  function setLive(on, text, busy, stateKind) {
-    [updRun, updOff, updChk, updTrace].forEach(b => { if (b) b.disabled = !on || updating || !!busy; });
-    if (updNoIcons) updNoIcons.disabled = !on || updating || !!busy;
-    if (updLive) updLive.textContent = text;
-    if (updDot) {
-      const cls = stateKind || (busy || updating ? 'busy' : (on ? 'ok' : 'off'));
-      updDot.className = 'upd-dot ' + cls;
+    if (coreSyncBarLbl) coreSyncBarLbl.textContent = label || '';
+    const indeterminate = Boolean(opts.indeterminate) || pct === null || pct === undefined;
+    if (coreSyncBarFill) {
+      coreSyncBarFill.classList.toggle('indeterminate', indeterminate);
+      if (!indeterminate) {
+        const v = Math.max(0, Math.min(100, Number(pct) || 0));
+        coreSyncBarFill.style.width = v.toFixed(1) + '%';
+      }
     }
-  }
-
-  function showOut(text, title) {
-    if (updConsole) updConsole.hidden = false;
-    if (updOutTitle && title) updOutTitle.textContent = title;
-    if (!updOut) return;
-    updOut.hidden = false;
-    updOut.textContent = text;
-    updOut.scrollTop = updOut.scrollHeight;
-  }
-
-  function renderSteps(mode, stage, state) {
-    if (!updSteps) return;
-    if (!mode) { updSteps.hidden = true; return; }
-    const single = mode === 'check' || mode === 'trace';
-    updSteps.hidden = false;
-    updSteps.classList.toggle('single', single);
-    const labels = mode === 'check' ? ['核对官方目录']
-      : (mode === 'trace' ? ['局部重建行迹图'] : ['重建数据', '数据自检', '写入日志']);
-    updSteps.innerHTML = labels.map((lb, i) => {
-      const idx = i + 1;
-      let cls = '';
-      if (state === 'done') cls = 'done';
-      else if (state === 'fail') cls = idx < stage ? 'done' : (idx === stage ? 'fail' : '');
-      else if (idx < stage) cls = 'done';
-      else if (idx === stage) cls = 'active';
-      return `<div class="upd-step ${cls}" data-step="${idx}"><i>${cls === 'done' ? '✓' : idx}</i><span>${lb}</span></div>`;
-    }).join('');
-  }
-
-  function renderCheckDiff(res) {
-    if (!updDiff) return;
-    const r = (res && res.result) || {};
-    if (r.unreachable) {
-      updDiff.hidden = false;
-      updDiff.className = 'upd-diff err';
-      updDiff.innerHTML = `<div class="upd-diff-head"><b>官方目录不可达</b><span>${esc(r.error || '请检查网络或代理')}</span></div>`;
-      return;
+    if (coreSyncBarPct) {
+      coreSyncBarPct.textContent = indeterminate ? '…' : Math.max(0, Math.min(100, Math.round(Number(pct) || 0))) + '%';
     }
-    const iss = r.issues || {};
-    const missChars = iss.characters_missing || [];
-    const missCones = iss.lightCones_missing || [];
-    const totalMiss = missChars.length + missCones.length;
-    updDiff.hidden = false;
-    if (totalMiss === 0) {
-      const oc = iss.official_counts || {};
-      updDiff.className = 'upd-diff ok';
-      updDiff.innerHTML = `<div class="upd-diff-head"><b>目录一致，无需更新</b><span>官方目录：${oc.characters || '-'} 角色 / ${oc.lightCones || '-'} 光锥</span></div>`;
-      return;
-    }
-    const tags = [
-      ...missChars.map(x => `<span class="upd-diff-tag">角色 · ${esc(x)}</span>`),
-      ...missCones.map(x => `<span class="upd-diff-tag">光锥 · ${esc(x)}</span>`),
-    ].join('');
-    updDiff.className = 'upd-diff warn';
-    updDiff.innerHTML = `<div class="upd-diff-head">
-        <b>发现官方新增 ${totalMiss} 项未收录</b>
-        <button type="button" class="btn primary sm" id="upd-diff-go">立即拉取更新</button>
-      </div>
-      <div class="upd-diff-tags">${tags}</div>`;
-    const go = document.getElementById('upd-diff-go');
-    if (go) go.onclick = () => runUpdate('full');
+    const sizeTxt = opts.sizeText || '';
+    const speedTxt = opts.speedText || '';
+    const mirrorTxt = opts.mirror ? `镜像：${opts.mirror}` : '';
+    if (coreSyncBarSize) coreSyncBarSize.textContent = sizeTxt;
+    if (coreSyncBarSpeed) coreSyncBarSpeed.textContent = speedTxt;
+    if (coreSyncBarMirror) coreSyncBarMirror.textContent = mirrorTxt;
+    if (coreSyncBarMeta) coreSyncBarMeta.hidden = !(sizeTxt || speedTxt || mirrorTxt);
   }
 
-  function stopPolling() {
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  function stopCorePolling() {
+    if (corePollTimer) { clearInterval(corePollTimer); corePollTimer = null; }
   }
 
-  function renderSubbar(p) {
-    if (!updSubbar) return;
-    if (!p || !p.subTotal || p.subTotal <= 0) {
-      updSubbar.hidden = true;
-      return;
-    }
-    const done = Math.min(p.subDone || 0, p.subTotal);
-    const pct = Math.max(0, Math.min(100, Math.round((done / p.subTotal) * 100)));
-    updSubbar.hidden = false;
-    if (updSubLbl) updSubLbl.textContent = `${p.subLabel || '下载素材'} ${done} / ${p.subTotal}`;
-    if (updSubPct) updSubPct.textContent = pct + '%';
-    if (updSubFill) updSubFill.style.width = pct + '%';
-  }
-
-  let lastCheckMissing = 0;
-
-  async function attachRunningUpdate() {
-    if (!API || updating) return;
-    let init = null;
+  async function cancelCoreSync() {
+    if (!API || !coreSyncing) return;
+    if (coreSyncCancel) coreSyncCancel.disabled = true;
     try {
-      const pr = await fetch(API + '/update/progress', { cache: 'no-store' });
-      if (pr && pr.ok) init = await pr.json();
-    } catch (e) { /* ignore */ }
-    if (!init || !init.running) return;
-    updating = true;
-    if (updReload) updReload.hidden = true;
-    if (updCancel) { updCancel.hidden = false; updCancel.disabled = false; updCancel.textContent = '中止'; }
-    if (updTimer) updTimer.hidden = false;
-    let mode = init.mode || 'full', lastStage = init.stage || 1;
-    renderSteps(mode, lastStage, 'active');
-    renderSubbar(init);
-    if (init.lines && init.lines.length) showOut(init.lines.join('\n'), '后台更新 · 实时输出');
-    setLive(true, `正在更新中 · ${init.stageLabel || '已自动接管后台进度'}`, true, 'busy');
-    stopPolling();
-    pollTimer = setInterval(async () => {
-      try {
-        const pr = await fetch(API + '/update/progress', { cache: 'no-store' });
-        if (!pr || !pr.ok) {
-          stopPolling();
-          updating = false;
-          renderSubbar(null);
-          if (updCancel) updCancel.hidden = true;
-          return;
-        }
-        const p = await pr.json();
-        if (p.mode) mode = p.mode;
-        if (updTimer && p.elapsed != null) updTimer.textContent = Number(p.elapsed).toFixed(1) + 's';
-        if (p.lines && p.lines.length) showOut(p.lines.join('\n'), '后台更新 · 实时输出');
-        if (p.running) {
-          if (p.stage) { lastStage = p.stage; renderSteps(mode, p.stage, 'active'); }
-          if (p.stageLabel) setLive(true, `正在更新中 · ${p.stageLabel}`, true, 'busy');
-          renderSubbar(p);
-        } else {
-          stopPolling();
-          updating = false;
-          renderSubbar(null);
-          if (updCancel) updCancel.hidden = true;
-          if (p.cancelled) {
-            renderSteps(mode, lastStage, 'fail');
-            setLive(true, '后台更新已中止，现有数据未受损', false, 'err');
-          } else {
-            renderSteps(mode, mode === 'check' || mode === 'trace' ? 1 : 3, 'done');
-            if (updReload && mode !== 'check') updReload.hidden = false;
-            setLive(true, '后台更新已完成，点击右侧按钮刷新载入新数据', false, 'ok');
-          }
-          loadStatus();
-        }
-      } catch (e) { /* ignore */ }
-    }, 350);
-  }
-
-  async function cancelUpdate() {
-    if (!API || !updating) return;
-    if (updCancel) { updCancel.disabled = true; updCancel.textContent = '中止中…'; }
-    try {
-      await fetch(API + '/update/cancel', {
+      await fetch(API + '/core/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
         body: '{}',
       });
-    } catch (e) {
-      if (updCancel) { updCancel.disabled = false; updCancel.textContent = '中止'; }
-    }
+    } catch (e) { /* ignore */ }
   }
 
-  async function loadStatus(silent = false) {
-    const cmdPanel = document.getElementById('upd-cmd');
-    if (!API || typeof fetch !== 'function') {
-      if (cmdPanel) cmdPanel.open = true;
-      if (!silent) setLive(false, '未检测到本机服务（file:// 打开）→ 用 update.bat 或 python scripts/update.py');
-      return;
-    }
+  async function runCoreSync(mirrorOffset = 0) {
+    if (!API || coreSyncing) return;
+    coreSyncing = true;
+    coreMirrorOffset = Number(mirrorOffset || 0);
+    if (coreSyncBtn) coreSyncBtn.disabled = true;
+    if (coreSyncRetry) coreSyncRetry.hidden = true;
+    if (coreSyncReload) coreSyncReload.hidden = true;
+    if (coreSyncCancel) { coreSyncCancel.hidden = false; coreSyncCancel.disabled = false; }
+    if (hubRootMsgEl) { hubRootMsgEl.hidden = false; hubRootMsgEl.textContent = '正在连接 StarRailCore 镜像并核对分包…'; }
+    setCoreBar(true, '正在连接镜像…', null, { indeterminate: true });
     try {
-      const r = await fetch(API + '/status', { cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const st = await r.json();
-      if (st.corePacks) renderCorePacks(st.corePacks);
-      if (st.canUpdate === false) {
-        if (!silent) setLive(false, '发行版（只读浏览）· 需要重建数据请用源码版');
-        if (cmdPanel) cmdPanel.hidden = true;
-        const help = document.getElementById('upd-help');
-        if (help) help.textContent = '当前是发行版：只含站点与数据，不含构建脚本（scripts/build.py、update.py）。需要更新数据请换用源码版，或在源码目录里跑 python scripts/build.py。';
-        return;
-      }
-      if (cmdPanel) cmdPanel.open = false;
-      if (!silent) setLive(true, `本机服务已连接 · 数据 ${st.generatedAt || '未知'}` + (st.busy ? '（正在更新中）' : ''), st.busy);
-      if (st.log && st.log.length) {
-        window.SR_UPDATE_LOG = st.log;
-        renderUpdate();
-      }
-      if (st.busy && !updating) attachRunningUpdate();
-    } catch (e) {
-      if (cmdPanel) cmdPanel.open = true;
-      if (!silent) setLive(false, '本机服务不可用 → 先双击 serve.bat，再从 127.0.0.1:8731 打开');
-    }
-  }
-
-  async function runUpdate(mode) {
-    if (!API || updating) return;
-    updating = true;
-    const noIcons = !!(updNoIcons && updNoIcons.checked && (mode === 'full' || mode === 'offline'));
-    const withRelics = !!(updWithRelics && updWithRelics.checked && mode === 'full');
-    const modeTitle = { check: '检查更新', full: '在线更新', offline: '离线重建', trace: '局部重建行迹' }[mode] || mode;
-    const t0 = Date.now();
-    if (updDiff) updDiff.hidden = true;
-    if (updReload) updReload.hidden = true;
-    if (updCancel) { updCancel.hidden = false; updCancel.disabled = false; updCancel.textContent = '中止'; }
-    renderSubbar(null);
-    if (updTimer) { updTimer.hidden = false; updTimer.textContent = '0.0s'; }
-    renderSteps(mode, 1, 'active');
-    setLive(true, `正在执行 ${modeTitle}…`, true, 'busy');
-    showOut('运行中，请稍候…', `${modeTitle} · 实时输出`);
-
-    let lastStage = 1;
-    stopPolling();
-    pollTimer = setInterval(async () => {
-      if (!updating) return;
-      if (updTimer) updTimer.textContent = ((Date.now() - t0) / 1000).toFixed(1) + 's';
-      try {
-        const pr = await fetch(API + '/update/progress', { cache: 'no-store' });
-        if (!pr || !pr.ok) return;
-        const p = await pr.json();
-        if (p && p.running) {
-          if (p.stage) { lastStage = p.stage; renderSteps(mode, p.stage, 'active'); }
-          if (p.stageLabel) setLive(true, `正在执行 ${modeTitle} · ${p.stageLabel}`, true, 'busy');
-          renderSubbar(p);
-          if (p.lines && p.lines.length) showOut(p.lines.join('\n'));
-        }
-      } catch (e) { /* 忽略轮询瞬时错误 */ }
-    }, 350);
-
-    try {
-      const payload = { mode };
-      if (noIcons) payload.noIcons = true;
-      if (withRelics) payload.withRelics = true;
-      const r = await fetch(API + '/update', {
+      const r = await fetch(API + '/core/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ mirrorOffset: coreMirrorOffset }),
       });
-      const res = await r.json();
-      stopPolling();
-      renderSubbar(null);
-      if (updCancel) updCancel.hidden = true;
-      const sec = res.seconds != null ? res.seconds : Number(((Date.now() - t0) / 1000).toFixed(1));
-      if (updTimer) updTimer.textContent = sec + 's';
-
-      if (r.status === 501 || res.canUpdate === false) {
-        updating = false;
-        renderSteps(null);
-        showOut((res.output || '').trim() || '当前是发行版，不含构建脚本。', `${modeTitle} · 不可用`);
-        setLive(false, '发行版（只读浏览）· 需要重建数据请用源码版', false, 'off');
+      const init = await r.json();
+      if (!r.ok || !init.ok) {
+        coreSyncing = false;
+        if (coreSyncBtn) coreSyncBtn.disabled = false;
+        if (coreSyncCancel) coreSyncCancel.hidden = true;
+        if (coreSyncRetry) coreSyncRetry.hidden = false;
+        setCoreBar(false);
+        if (hubRootMsgEl) { hubRootMsgEl.hidden = false; hubRootMsgEl.textContent = init.error || '无法启动底库同步'; }
         return;
       }
-      if (r.status === 409 || res.busy) {
-        updating = false;
-        renderSteps(null);
-        showOut(res.output || '已有更新在运行，请等它结束后再试。', `${modeTitle} · 忙碌`);
-        setLive(true, '正在更新中（另一个窗口在跑），稍后刷新', true, 'busy');
-        attachRunningUpdate();
-        return;
-      }
-      showOut((res.output || '').trim() || ('退出码 ' + res.code), `${modeTitle} · 耗时 ${sec}s`);
-      updating = false;
-
-      if (res.cancelled || (res.result && res.result.cancelled)) {
-        renderSteps(mode, lastStage, 'fail');
-        setLive(true, `${modeTitle}已手动中止（${sec}s），现有数据未受损`, false, 'err');
-      } else if (mode === 'check' && res.result) {
-        const iss = res.result.issues || {};
-        const miss = (iss.characters_missing || []).length + (iss.lightCones_missing || []).length;
-        lastCheckMissing = miss;
-        renderCheckDiff(res);
-        if (res.result.unreachable) {
-          renderSteps(mode, 1, 'fail');
-          setLive(true, '检查失败：官方目录不可达，请检查网络', false, 'err');
-        } else {
-          renderSteps(mode, 1, 'done');
-          setLive(true, miss ? (`检查完成：官方有 ${miss} 项本地缺失，建议更新`) : '检查完成：目录一致，无需更新', false, 'ok');
-        }
-      } else if (res.ok) {
-        renderSteps(mode, 3, 'done');
-        if (updReload) updReload.hidden = false;
-        const ch = (res.result && res.result.changes) || {};
-        const addedEntities = ((ch.characters && ch.characters.added) || []).length + ((ch.lightCones && ch.lightCones.added) || []).length;
-        if (mode === 'full' && lastCheckMissing > 0 && addedEntities === 0) {
-          setLive(true, `${modeTitle}完成（${sec}s），但上游 StarRailRes 仓库尚未同步官方最新条目，可稍后再试`, false, 'ok');
-        } else {
-          setLive(true, `${modeTitle}完成（${sec}s），点击右侧按钮刷新载入新数据`, false, 'ok');
-        }
-        if (mode === 'full' && addedEntities > 0) lastCheckMissing = 0;
-        if (res.result && res.result.logEntry) {
-          const cur = window.SR_UPDATE_LOG || [];
-          if (!cur.some(x => x.at === res.result.logEntry.at)) {
-            window.SR_UPDATE_LOG = [res.result.logEntry, ...cur];
-            renderUpdate();
+      stopCorePolling();
+      corePollTimer = setInterval(async () => {
+        try {
+          const pr = await fetch(API + '/core/progress', { cache: 'no-store' });
+          if (!pr.ok) return;
+          const p = await pr.json();
+          if (p.running) {
+            const stage = p.stage || 'connecting';
+            const dlDone = Number(p.downloadedBytes || 0);
+            const dlTotal = Number(p.totalBytes || 0);
+            const speedTxt = fmtSpeed(p.speedBps);
+            const mirror = p.mirror || '';
+            let sizeTxt = '';
+            let indet = stage === 'connecting' || p.percent == null;
+            if (stage === 'downloading') {
+              sizeTxt = dlTotal > 0 ? `${fmtBytes(dlDone)} / ${fmtBytes(dlTotal)}` : `已下载 ${fmtBytes(dlDone)}`;
+            }
+            setCoreBar(true, p.stageLabel || '正在同步底库…', p.percent, {
+              indeterminate: indet, sizeText: sizeTxt, speedText: speedTxt, mirror,
+            });
+            if (hubRootMsgEl) {
+              hubRootMsgEl.hidden = false;
+              hubRootMsgEl.textContent = mirror ? `${p.stageLabel || '正在同步…'}（${mirror}）` : (p.stageLabel || '正在同步…');
+            }
+          } else {
+            stopCorePolling();
+            coreSyncing = false;
+            if (coreSyncBtn) coreSyncBtn.disabled = false;
+            if (coreSyncCancel) coreSyncCancel.hidden = true;
+            const res = p.result || {};
+            if (res.ok) {
+              if (coreSyncRetry) coreSyncRetry.hidden = true;
+              setCoreBar(true, p.stageLabel || '底库同步完成', 100, { mirror: p.mirror || '' });
+              setTimeout(() => setCoreBar(false), 1200);
+              const synced = (res.syncedPacks || []).length;
+              if (hubRootMsgEl) {
+                hubRootMsgEl.hidden = false;
+                hubRootMsgEl.textContent = synced > 0
+                  ? `已同步 ${synced} 个底库分包（StarRailCore v${res.version || '最新'}），点击「刷新载入」生效。`
+                  : `StarRailCore v${res.version || '最新'} 全部分包已是最新，无需重复下载。`;
+              }
+              if (synced > 0 && coreSyncReload) coreSyncReload.hidden = false;
+              loadHubRootStatus();
+            } else {
+              setCoreBar(false);
+              if (coreSyncRetry) coreSyncRetry.hidden = false;
+              if (hubRootMsgEl) {
+                hubRootMsgEl.hidden = false;
+                hubRootMsgEl.textContent = res.error || p.error || (p.cancelled ? '已取消底库同步' : '底库同步失败');
+              }
+            }
           }
-        }
-        loadStatus(true);
-      } else {
-        renderSteps(mode, lastStage, 'fail');
-        const errText = ((res.result && res.result.error) || '') + (res.output || '');
-        const rolled = errText.includes('回滚');
-        setLive(true, rolled
-          ? `${modeTitle}失败，已自动回滚至更新前数据，现有内容未受损`
-          : `${modeTitle}未成功（退出码 ${res.code}），详见下方输出`, false, 'err');
-      }
+        } catch (e) { /* ignore */ }
+      }, 250);
     } catch (e) {
-      stopPolling();
-      renderSubbar(null);
-      if (updCancel) updCancel.hidden = true;
-      updating = false;
-      renderSteps(mode, lastStage, 'fail');
-      showOut('请求失败：' + e.message, `${modeTitle} · 异常`);
-      setLive(true, '请求失败，检查服务是否还在运行', false, 'err');
+      coreSyncing = false;
+      if (coreSyncBtn) coreSyncBtn.disabled = false;
+      if (coreSyncCancel) coreSyncCancel.hidden = true;
+      if (coreSyncRetry) coreSyncRetry.hidden = false;
+      setCoreBar(false);
+      if (hubRootMsgEl) { hubRootMsgEl.hidden = false; hubRootMsgEl.textContent = '底库同步请求失败：' + e.message; }
     }
   }
 
-  if (updRun) updRun.addEventListener('click', () => runUpdate('full'));
-  if (updOff) updOff.addEventListener('click', () => runUpdate('offline'));
-  if (updChk) updChk.addEventListener('click', () => runUpdate('check'));
-  if (updTrace) updTrace.addEventListener('click', () => runUpdate('trace'));
-  if (updCancel) updCancel.addEventListener('click', cancelUpdate);
-  if (updReload) updReload.addEventListener('click', () => location.reload());
-  if (updOutClose) updOutClose.addEventListener('click', () => { if (updConsole) updConsole.hidden = true; });
-  if (updOutCopy) updOutCopy.addEventListener('click', () => {
-    const txt = (updOut && updOut.textContent) || '';
-    if (navigator.clipboard && txt) navigator.clipboard.writeText(txt).catch(() => {});
-    updOutCopy.textContent = '已复制';
-    setTimeout(() => { updOutCopy.textContent = '复制日志'; }, 1200);
-  });
-  loadStatus();
+  if (coreSyncBtn) coreSyncBtn.addEventListener('click', () => runCoreSync(0));
+  if (coreSyncCancel) coreSyncCancel.addEventListener('click', cancelCoreSync);
+  if (coreSyncRetry) coreSyncRetry.addEventListener('click', () => runCoreSync(coreMirrorOffset + 1));
+  if (coreSyncReload) coreSyncReload.addEventListener('click', () => location.reload());
+  loadHubRootStatus();
 
   /* ---------- 应用本体更新（GitHub Releases） ---------- */
   const navUpdDot = $('#nav-upd-dot');

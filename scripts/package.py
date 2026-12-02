@@ -34,7 +34,7 @@ RELEASE = {
     "files": ["LICENSE", "VERSION", "module.json", "pyproject.toml",
               "StarRailMagicData.exe", "StarRailMagicData.exe.config",
               "scripts/_py.bat", "scripts/serve.bat", "scripts/serve.py",
-              "scripts/desktop.py", "scripts/self_update.py"],
+              "scripts/desktop.py", "scripts/self_update.py", "scripts/core_sync.py"],
     "skip": {"starrail_data/data", "web/assets/icon", "web/assets/image", "web/assets/preview"},
 }
 # 源码版：纯前端/桌面壳源码 + 测试 + 规范文档

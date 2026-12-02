@@ -284,6 +284,24 @@ def main():
         and "直连" in _su_mod._mirror_label(""),
     )
 
+    # 10) core_sync 增量合并 manifest.json（CONTRACT §3.3 / §5.4）
+    _cs_mod = srv_mod._load_core_sync()
+    with tempfile.TemporaryDirectory() as td_cs:
+        with open(os.path.join(td_cs, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump({"schema": "starrail-core-v1", "version": "1.4.0", "packs": {"other-pack": {"sha256": "keepme"}}}, f)
+        merged = _cs_mod.merge_and_save_manifest(
+            td_cs,
+            {"schema": "starrail-core-v1", "version": "1.4.1", "packs": {"core-meta": {"sha256": "abc"}, "art-hd": {"sha256": "xyz"}}},
+            ["core-meta"],
+        )
+        check(
+            "core_sync.merge_and_save_manifest 增量合并且不覆盖未同步分包",
+            merged["version"] == "1.4.1"
+            and merged["packs"].get("other-pack", {}).get("sha256") == "keepme"
+            and merged["packs"].get("core-meta", {}).get("sha256") == "abc"
+            and "art-hd" not in merged["packs"],
+        )
+
     print("\n".join(results))
     failed = sum(1 for r in results if r.startswith("FAIL"))
     print("\n%s (%d checks)" % ("ALL PASS" if failed == 0 else "%d FAILED" % failed, len(results)))

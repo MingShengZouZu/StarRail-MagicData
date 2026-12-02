@@ -35,6 +35,7 @@ if os.path.isdir(SCRIPTS_DIR) and SCRIPTS_DIR not in sys.path:
 
 import serve  # noqa: E402
 import self_update as _self_update_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
+import core_sync as _core_sync_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from starrail_data import hub as _hub_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)

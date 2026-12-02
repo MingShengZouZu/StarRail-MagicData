@@ -154,100 +154,93 @@ if(new URLSearchParams(location.search).get('embedded')==='1'||window.self!==win
 
   <section id="update" hidden>
     <div class="calc-head">
-      <h2>更新中心</h2>
-      <p class="hint">支持 <b>软件本体更新</b>（从 GitHub Releases 获取新版本与更新说明）与 <b>游戏数据更新</b>（拉取最新解包数据与图鉴素材）。</p>
+      <h2>更新与底库</h2>
+      <p class="hint">软件本体增量更新与 <code>StarRailCore</code> 共享底库状态。</p>
     </div>
 
-    <div class="panel app-upd-panel" id="app-upd-panel">
-      <div class="app-upd-head">
-        <div class="app-upd-title">
-          <h3>应用本体更新 <span class="badge" id="app-ver-badge">当前 v—</span></h3>
-          <span class="app-ver-diff" id="app-ver-diff" hidden></span>
+    <div class="upd-cards-grid">
+      <div class="panel app-upd-panel" id="app-upd-panel">
+        <div class="app-upd-head">
+          <div class="app-upd-title">
+            <h3>软件本体 <span class="badge" id="app-ver-badge">v—</span></h3>
+            <span class="app-ver-diff" id="app-ver-diff" hidden></span>
+          </div>
+          <a class="app-gh-link" id="app-gh-link" href="#" target="_blank" rel="noopener" hidden>Release ↗</a>
         </div>
-        <a class="app-gh-link" id="app-gh-link" href="#" target="_blank" rel="noopener" hidden>GitHub Release ↗</a>
+
+        <div class="upd-status-bar">
+          <span class="upd-dot off" id="app-upd-dot" aria-hidden="true"></span>
+          <span class="upd-live-txt" id="app-upd-live">检测应用版本状态…</span>
+          <button class="btn primary sm" id="app-upd-reload" hidden>刷新生效</button>
+          <button class="btn primary sm" id="app-upd-restart" hidden>重启生效</button>
+        </div>
+
+        <div class="upd-actions">
+          <button class="btn" id="app-upd-check" disabled>检查更新</button>
+          <button class="btn primary" id="app-upd-go" hidden>立即升级</button>
+          <button class="btn ghost" id="app-upd-cancel" hidden>取消</button>
+          <button class="btn primary" id="app-upd-retry" hidden>切换镜像重试</button>
+          <button class="btn ghost" id="app-upd-rollback" hidden>回滚</button>
+          <span class="badge app-embedded-hint" id="app-upd-embedded-hint" hidden>由 StarRailToolbox 统一更新</span>
+          <span class="hint app-upd-meta" id="app-upd-meta"></span>
+        </div>
+
+        <div class="upd-subbar" id="app-upd-bar" hidden>
+          <div class="upd-subbar-head">
+            <span id="app-upd-bar-lbl">准备下载…</span>
+            <b id="app-upd-bar-pct">0%</b>
+          </div>
+          <div class="upd-subbar-track"><i id="app-upd-bar-fill"></i></div>
+          <div class="upd-subbar-meta" id="app-upd-bar-meta" hidden>
+            <span id="app-upd-bar-size"></span>
+            <span id="app-upd-bar-speed"></span>
+            <span id="app-upd-bar-mirror"></span>
+          </div>
+        </div>
+
+        <div class="app-notes" id="app-upd-notes" hidden>
+          <div class="app-notes-head">
+            <b id="app-notes-title">更新内容</b>
+            <span class="hint" id="app-notes-date"></span>
+          </div>
+          <div class="app-notes-body" id="app-notes-body"></div>
+        </div>
       </div>
 
-      <div class="upd-status-bar">
-        <span class="upd-dot off" id="app-upd-dot" aria-hidden="true"></span>
-        <span class="upd-live-txt" id="app-upd-live">检测应用版本状态…</span>
-        <button class="btn primary sm" id="app-upd-reload" hidden>刷新页面生效</button>
-        <button class="btn primary sm" id="app-upd-restart" hidden>重启服务并刷新</button>
-      </div>
-
-      <div class="upd-actions">
-        <button class="btn" id="app-upd-check" disabled>检查软件更新</button>
-        <button class="btn primary" id="app-upd-go" hidden>立即升级</button>
-        <button class="btn ghost" id="app-upd-cancel" hidden>取消</button>
-        <button class="btn primary" id="app-upd-retry" hidden>切换镜像重试</button>
-        <button class="btn ghost" id="app-upd-rollback" hidden>回滚上一版本</button>
-        <span class="badge app-embedded-hint" id="app-upd-embedded-hint" hidden>由 StarRailToolbox 统一更新</span>
-        <span class="hint app-upd-meta" id="app-upd-meta"></span>
-      </div>
-
-      <div class="upd-subbar" id="app-upd-bar" hidden>
-        <div class="upd-subbar-head">
-          <span id="app-upd-bar-lbl">准备下载…</span>
-          <b id="app-upd-bar-pct">0%</b>
+      <div class="panel core-upd-panel" id="hub-root-panel">
+        <div class="app-upd-head">
+          <div class="app-upd-title">
+            <h3>StarRailCore 底库 <span class="badge" id="core-ver-badge">v—</span></h3>
+          </div>
+          <span class="hint core-data-summary" id="upd-ver"></span>
         </div>
-        <div class="upd-subbar-track"><i id="app-upd-bar-fill"></i></div>
-        <div class="upd-subbar-meta" id="app-upd-bar-meta" hidden>
-          <span id="app-upd-bar-size"></span>
-          <span id="app-upd-bar-speed"></span>
-          <span id="app-upd-bar-mirror"></span>
+
+        <div class="hub-packs" id="hub-packs" hidden></div>
+
+        <div class="hub-root-box"><code id="hub-root-path">未配置（使用当前程序目录）</code></div>
+
+        <div class="upd-actions">
+          <button type="button" class="btn primary" id="core-sync-btn">同步底库</button>
+          <button type="button" class="btn ghost" id="core-sync-cancel" hidden>取消</button>
+          <button type="button" class="btn primary" id="core-sync-retry" hidden>切换镜像重试</button>
+          <button type="button" class="btn" id="hub-root-pick">切换目录…</button>
+          <button type="button" class="btn primary sm" id="core-sync-reload" hidden>刷新载入</button>
         </div>
-      </div>
 
-      <div class="app-unconf" id="app-unconf" hidden>
-        <b>尚未绑定 GitHub 仓库</b>
-        <p class="hint">上传到 GitHub 后，打开 <code>config/app.json</code> 将 <code>"repo"</code> 改为 <code>"你的用户名/仓库名"</code> 即可启用一键检查与本体升级（升级只覆盖程序代码，自动保留本地 <code>web/assets/</code> 立绘与数据）。</p>
-      </div>
-
-      <div class="app-notes" id="app-upd-notes" hidden>
-        <div class="app-notes-head">
-          <b id="app-notes-title">更新内容</b>
-          <span class="hint" id="app-notes-date"></span>
+        <div class="upd-subbar" id="core-sync-bar" hidden>
+          <div class="upd-subbar-head">
+            <span id="core-sync-bar-lbl">准备同步…</span>
+            <b id="core-sync-bar-pct">0%</b>
+          </div>
+          <div class="upd-subbar-track"><i id="core-sync-bar-fill"></i></div>
+          <div class="upd-subbar-meta" id="core-sync-bar-meta" hidden>
+            <span id="core-sync-bar-size"></span>
+            <span id="core-sync-bar-speed"></span>
+            <span id="core-sync-bar-mirror"></span>
+          </div>
         </div>
-        <div class="app-notes-body" id="app-notes-body"></div>
-      </div>
 
-      <details class="app-history" id="app-upd-history" hidden>
-        <summary>历史版本记录 <span class="badge" id="app-hist-cnt"></span></summary>
-        <div class="app-hist-list" id="app-hist-list"></div>
-      </details>
-    </div>
-
-    <div class="panel" id="hub-root-panel">
-      <div class="rec-head-row">
-        <div>
-          <h3>共享数据与缓存目录 <span class="badge">StarRailCore 生态共享</span></h3>
-          <p class="hint" id="hub-root-desc">游戏数据与高清立绘素材由 0 号数据仓 <b>StarRailCore</b> 统一维护，通过 <b>StarRailToolbox</b> 按需下载至此目录，全生态所有崩铁工具自动共用。</p>
-        </div>
-        <button type="button" class="chip" id="hub-root-pick">更改目录…</button>
-      </div>
-      <div class="hub-root-box"><code id="hub-root-path">未配置（使用当前程序目录）</code></div>
-      <div class="hub-packs" id="hub-packs" hidden></div>
-      <p class="hint" id="hub-root-msg" hidden></p>
-    </div>
-
-    <div class="panel">
-      <h3>当前数据概览 <span class="badge">来自 StarRailCore</span></h3>
-      <div class="vergrid" id="upd-ver"></div>
-    </div>
-
-    <div class="panel">
-      <h3>数据来源与生态分工说明 <span class="badge">透明清单</span></h3>
-      <p class="hint">本应用为纯前端视觉图鉴展示端，运行期不内置游戏原始数据、不执行本地爬虫脚本；游戏数据与三层素材由 <b>StarRailCore</b> 统一构建并经 <b>StarRailToolbox</b> 分发。</p>
-      <div class="src-grid">
-        <div class="src-item">
-          <div class="src-head"><b>MingShengZouZu/StarRailCore</b><span class="badge">0 号纯数据底库</span></div>
-          <div class="src-desc">提供三层按需数据包：<code>core-meta</code>（角色/光锥/遗器/行迹结构化数据）、<code>icons-common</code>（128px 通用图标）、<code>art-hd</code>（高清全身立绘与光锥卡面）。</div>
-          <div class="src-meta">落盘目录：<code>&lt;dataRoot&gt;/data/</code> · 清单：<code>manifest.json (starrail-core-v1)</code></div>
-        </div>
-        <div class="src-item">
-          <div class="src-head"><b>GitHub Releases（应用本体）</b><span class="badge">版本检测 & 增量升级</span></div>
-          <div class="src-desc">查询绑定仓库的 Releases 列表以展示最新版本号与更新日志；点击升级时仅下载程序本体补丁并自动备份旧版，绝不覆盖共享数据与用户存档。</div>
-          <div class="src-meta">触发：<b>检查软件更新 / 立即升级</b> · 配置：<code>config/app.json</code> · 接口：<code>api.github.com</code></div>
-        </div>
+        <p class="hint" id="hub-root-msg" hidden></p>
       </div>
     </div>
   </section>
