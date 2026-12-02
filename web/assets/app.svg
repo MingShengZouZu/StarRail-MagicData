@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="srBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#171e32"/>
+      <stop offset="100%" stop-color="#090d18"/>
+    </linearGradient>
+    <linearGradient id="srGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6e0a2"/>
+      <stop offset="55%" stop-color="#e4c378"/>
+      <stop offset="100%" stop-color="#c49a45"/>
+    </linearGradient>
+    <linearGradient id="srTech" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9cc6ff"/>
+      <stop offset="100%" stop-color="#6ea8fe"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#srBg)" stroke="#e4c378" stroke-width="3" stroke-opacity="0.72"/>
+  <rect x="12" y="12" width="104" height="104" rx="22" fill="none" stroke="#e4c378" stroke-width="1" stroke-opacity="0.22"/>
+  <ellipse cx="64" cy="64" rx="42" ry="18" transform="rotate(-28 64 64)" fill="none" stroke="url(#srTech)" stroke-width="2.6" stroke-opacity="0.78"/>
+  <circle cx="96" cy="46" r="4" fill="#6ea8fe"/>
+  <path d="M64 22 L72 52 L102 64 L72 76 L64 106 L56 76 L26 64 L56 52 Z" fill="url(#srGold)"/>
+  <circle cx="64" cy="64" r="6" fill="#090d18"/>
+  <circle cx="64" cy="64" r="3" fill="#f6e0a2"/>
+</svg>

@@ -1,132 +1,113 @@
-<div align="center">
+# StarRailMagicData · 崩铁奇妙数据库
 
-<img src="web/assets/app.ico" alt="StarRail MagicData" width="84" height="84" />
+[![Latest Release](https://img.shields.io/github/v/release/MingShengZouZu/StarRailMagicData?style=flat-square&color=e4c378)](https://github.com/MingShengZouZu/StarRailMagicData/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-6ea8fe?style=flat-square)](https://github.com/MingShengZouZu/StarRailMagicData/releases)
+[![License](https://img.shields.io/github/license/MingShengZouZu/StarRailMagicData?style=flat-square)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/MingShengZouZu/StarRailMagicData/ci.yml?style=flat-square&label=CI)](https://github.com/MingShengZouZu/StarRailMagicData/actions)
 
-# ✦ StarRail MagicData · 崩铁奇妙数据库
-
-**《崩坏：星穹铁道》StarRailCore 生态纯前端视觉图鉴与离线桌面展示端**
-
-极致轻量化（~14.5 MB） · 纯离线零登录 · 高清立绘与星穹动效 · StarRailHub 生态共享数据
-
-[![Release](https://img.shields.io/github/v/release/MingShengZouZu/StarRail-MagicData?style=flat-square&color=e8c46a&label=Release)](https://github.com/MingShengZouZu/StarRail-MagicData/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-3b82f6?style=flat-square)](https://github.com/MingShengZouZu/StarRail-MagicData/releases/latest)
-[![Architecture](https://img.shields.io/badge/Data-StarRailCore%20v1-8b7bff?style=flat-square)](#生态架构与数据解耦)
-[![Slim](https://img.shields.io/badge/Package-~14.5%20MB%20纯前端壳-10b981?style=flat-square)](#快速开始)
-[![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](LICENSE)
-
-[快速开始](#快速开始) · [生态架构](#生态架构与数据解耦) · [核心视觉与功能](#核心视觉与功能) · [桌面端体验](#无边框独立桌面端) · [开发者指南](#开发者指南)
-
-</div>
+**StarRailHub 生态的纯视觉图鉴与数据观察前端** —— 专注《崩坏：星穹铁道》角色、光锥、遗器、交互式行迹星图与高清立绘的沉浸式浏览体验；零内置游戏数据、零内置美术素材、零计算逻辑，完全单向消费 0 号纯数据底库 `StarRailCore`。
 
 ---
 
-## ✨ 产品定位
+## 1. 界面与设计基准
 
-**StarRail MagicData（崩铁奇妙数据库）** 是 **StarRailHub 生态**中专注于 **「视觉呈现 + 数据观赏与速查」** 的独立前端桌面端：
-
-- **纯展示、零耦合**：不夹带养成计算器、不管理外部模块、不内置臃肿游戏原始数据与爬虫脚本；所有游戏数据与高清立绘均由 0 号纯数据底库 [**`StarRailCore`**](https://github.com/MingShengZouZu/StarRailCore) 统一供给。
-- **全生态共用一份数据**：与 `StarRail-Calc`（养成计算器）、`StarRail-Toolbox`（生态总控）共享 `<dataRoot>/data/`，绝不重复下载与占用磁盘。
-- **极致轻量化**：桌面成品包体积由 94 MB 直降至 **~14.5 MB**，软件内一键本体升级补丁仅 **~100 KB**。
+本应用遵循 **StarRailHub Design System v1**（星穹黑金智库风，详见 [docs/CONTRACT.md §8](docs/CONTRACT.md)）：
+- 深空黑曜石底色（`#080b14`）+ 香槟星轨金主色（`#e4c378`）+ 科技蓝辅助光效（`#6ea8fe`）
+- 无边框独立桌面窗口（Edge WebView2 + GPU 合成动效），同时原生支持 `StarRailToolbox` 多标签页内嵌（`--no-gui` + `?embedded=1`）
+- 三层按需降级：缺失 `art-hd` 时自动回退 `icons-common` 128×128 图标并弹出可关闭横幅；缺失 `core-meta` 时展示目录引导页，永不白屏崩溃
 
 ---
 
-## 🏗️ 生态架构与数据解耦
+## 2. StarRailHub 生态全家桶导航
 
 ```mermaid
-flowchart LR
-  Core["0 号底库 StarRailCore<br/>core-meta / icons-common / art-hd"] -->|"Toolbox 按需拉取校验"| Root["&lt;dataRoot&gt;/data/<br/>manifest.json + data.* + assets/"]
-  Root -->|"零改动优先映射"| MagicData["StarRail MagicData<br/>崩铁奇妙数据库（视觉图鉴端）"]
-  Root -->|"共用 core-meta + icons-common"| Calc["StarRail-Calc<br/>独立养成计算器"]
-  Root -->|"统一调度与更新"| Toolbox["StarRail-Toolbox<br/>生态总控工具箱"]
+flowchart TB
+  Core["StarRailCore<br/>0 号纯数据与分层素材底库"] -->|<dataRoot>/data/| Magic["StarRailMagicData<br/>纯视觉图鉴观察前端 (:8731)"]
+  Core -->|<dataRoot>/data/| Calc["StarRailCalc<br/>独立养成计算器 (:8732)"]
+  Core -.->|可选| OCR["StarRailOCR<br/>背包与体力识别 (:8733)"]
+  Core -->|<dataRoot>/data/| Runner["StarRailRunner<br/>刷本执行器 (:8734)"]
+  Toolbox["StarRailToolbox<br/>模块管家与多标签工作台 (:8730)"] -.->|调度/更新/内嵌托管| Magic
+  Toolbox -.->|调度/更新/内嵌托管| Calc
+  Toolbox -.->|调度/更新/内嵌托管| OCR
+  Toolbox -.->|调度/更新/内嵌托管| Runner
 ```
 
-- **路径定位优先级**：`STARRAIL_DATA_DIR` → `STARRAIL_HUB_HOME/data` → `%LOCALAPPDATA%\StarRailHub\bootstrap.json` 指向的 `<dataRoot>/data/`。
-- **三层按需包优雅降级**：
-  - 缺 `art-hd`（高清立绘包）时，卡片与详情立绘自动回退至 `icons-common` 图标占位，并在首页展示可关闭轻提示；
-  - 缺 `core-meta`（基础数据包）时，展示清晰的共享目录引导卡片，不再白屏。
+| 生态模块 | 仓库 | 职责定位 | 默认端口 |
+| :--- | :--- | :--- | :--- |
+| **`StarRailMagicData`（当前仓库）** | [MingShengZouZu/StarRailMagicData](https://github.com/MingShengZouZu/StarRailMagicData) | 纯视觉图鉴观察前端（角色 / 光锥 / 遗器 / 行迹图） | `127.0.0.1:8731` |
+| `StarRailCore` | [MingShengZouZu/StarRailCore](https://github.com/MingShengZouZu/StarRailCore) | 0 号纯数据底库与三层按需分包、全生态契约总源 | 无 |
+| `StarRailToolbox` | [MingShengZouZu/StarRail-Toolbox](https://github.com/MingShengZouZu/StarRail-Toolbox) | 可选模块管家、多源下载器与多标签内嵌工作台 | `127.0.0.1:8730` |
+| `StarRailCalc` | [MingShengZouZu/StarRail-Calc](https://github.com/MingShengZouZu/StarRail-Calc) | 独立养成材料计算与刷取规划工作台 | `127.0.0.1:8732` |
+| `StarRailOCR` | [MingShengZouZu/StarRailOCR](https://github.com/MingShengZouZu/StarRailOCR) | 零点击背包材料与开拓力 OCR 识别工具 | `127.0.0.1:8733` |
+| `StarRailRunner` | *即将公开* | 自动化执行器前端（驱动外部小助手刷本） | `127.0.0.1:8734` |
+
+> 全生态统一接口契约与视觉规范见上游权威文档：[StarRailCore/docs/CONTRACT.md](https://github.com/MingShengZouZu/StarRailCore/blob/main/docs/CONTRACT.md)（本仓同步镜像：[docs/CONTRACT.md](docs/CONTRACT.md)）。
 
 ---
 
-## 🎨 核心视觉与功能
+## 3. 核心功能与解耦边界
 
-| 模块 | 亮点特性 |
-| --- | --- |
-| **角色星穹图鉴** | 多维组合筛选（星级 / 属性 / 命途）与 `/` 瞬时检索；五星暖金 / 四星星紫卡片流光扫过动效；零抖动筛选栏与固定滚动条槽位。 |
-| **角色星穹档案 Hero** | 元素色氛围呼吸光晕 + 命途纹章微浮 + 4 格核心 KPI；点击半身图居中弹出 `1024×1024` 高清全身立绘；4 大标签页（养成材料 / 推荐配装 / 行迹与技能 / 同命途光锥）。 |
-| **交互式行迹图** | 1:1 还原星铁各命途星盘布局，支持多级技能 `+/-` 实时调级、小属性与额外能力双击点亮/前置级联校验、全等级消耗汇总与加强角色形态切换。 |
-| **光锥 & 遗器图鉴** | 竖版光锥卡面大图弹窗，原地切换叠影 1–5 阶数值（金色脉冲反馈、零整窗重建抖动）；遗器按隧洞遗器 / 位面饰品分类展示与社区推荐角色联动跳转。 |
-| **更新与生态状态中心** | 软件本体 GitHub Releases 一键增量升级与回滚；实时展示共享数据目录路径与 `StarRailCore` 三层包（`core-meta` / `icons-common` / `art-hd`）就绪状态徽章。 |
+- **沉浸式图鉴浏览**：全角色 / 光锥 / 遗器多维筛选与实时检索；详情页支持全屏高清立绘预览、交互式星轨行迹树、光锥 1–5 阶数值原地切换与遗器/光锥配装展示。
+- **极致轻量壳体**：零内置游戏数据与高清立绘，完整绿色桌面发行包仅 ~15 MB，增量更新补丁包仅 ~0.1 MB。
+- **独立与内嵌双栖**：双击 EXE 独立秒开，亦可由 `StarRailToolbox` 通过 `--no-gui` + `iframe` 无缝内嵌至多标签页，且不强依赖 `window.pywebview`。
+- **明确边界**：本仓库**不包含**任何养成材料计算器、OCR 识别引擎、游戏数据抓取脚本或美术素材副本，均由对应生态模块各司其职。
 
 ---
 
-## 🚀 快速开始
+## 4. 快速开始（普通用户）
 
-### 方式一：下载独立桌面版（推荐）
+### 方式 A：通过 `StarRailToolbox` 一键安装（推荐）
+1. 启动 [StarRailToolbox](https://github.com/MingShengZouZu/StarRail-Toolbox/releases)，在「模块商店」一键安装 `StarRailMagicData`。
+2. Toolbox 会自动按需拉取并校验 `StarRailCore` 三层底库（`core-meta`、`icons-common`、`art-hd`）落盘至 `<dataRoot>/data/`。
+3. 直接在 Toolbox 多标签页内打开，或切换为独立窗口运行。
 
-1. 前往 [**Releases 最新版本页**](https://github.com/MingShengZouZu/StarRail-MagicData/releases/latest) 下载 **`StarRailData-<版本号>-release.zip`**（约 14.5 MB，免 Python 环境）。
-2. 解压至任意目录（支持中文路径），双击 **`StarRail MagicData.exe`**。
-3. **首次启动引导**：弹窗引导选择 `<dataRoot>` 共享数据与缓存目录（建议选非 C 盘，路径自动写入 `%LOCALAPPDATA%\StarRailHub\bootstrap.json` 供全生态共用）。
-4. 通过 **StarRail-Toolbox** 拉取 `StarRailCore` 三层数据包至 `<dataRoot>/data/`，即可畅享全量离线高清图鉴。
-
-### 方式二：源码运行（开发者）
-
-需要 **Python 3.9+** 与 `pywebview`（Windows 直接复用系统内置 Edge WebView2）：
-
-```bash
-git clone https://github.com/MingShengZouZu/StarRail-MagicData.git
-cd StarRail-MagicData
-pip install pywebview
-
-# 确保 <dataRoot>/data/ 已由 StarRailCore 就绪，或通过 STARRAIL_DATA_DIR 指定数据目录
-python scripts/desktop.py
-```
+### 方式 B：独立绿色版运行
+1. 前往 [Releases](https://github.com/MingShengZouZu/StarRailMagicData/releases) 下载最新 `StarRailMagicData-<ver>-release.zip`（首次完整包）并解压至任意目录（支持中文路径）。
+2. 双击 `StarRailMagicData.exe` 启动（免装 Python，内置 Edge WebView2 无边框窗口）。
+3. 首次启动会引导选择本机共享数据目录 `<dataRoot>`（建议非 C 盘，例如 `D:\StarRailHubData`）；若尚未安装底库，可在「更新」页查看三层分包状态并通过 Toolbox 同步。
 
 ---
 
-## 🖥️ 无边框独立桌面端
-
-- **深空星轨无边框顶栏**：内置最小化 / 最大化与还原 / 关闭按钮，支持拖拽顶栏移动与双击最大化。
-- **单实例保护 & 干净退出**：重复启动自动激活已有窗口；退出时自动注销 `<dataRoot>/services.json` 中的本进程记录。
-- **共享缓存目录**：Edge WebView2 持久化缓存统一写入 `<dataRoot>/cache/magicdata/`，不再污染程序目录或 C 盘。
-- **常用快捷键**：任意页面按 `/` 聚焦搜索框；按 `Esc` 逐层关闭立绘大图、详情弹窗或返回上一页。
-
----
-
-## 🛠️ 开发者指南
-
-### 目录结构（`v1.5.0` 纯前端解耦版）
+## 5. 目录结构与开发、测试、打包
 
 ```text
-StarRail-MagicData/
-├── web/                  # 纯静态前端（index.html / style.css / app.js / detail.js / trace.js + app.ico / starfield.png）
-├── scripts/              # 桌面壳与本机服务（desktop.py / serve.py / self_update.py / package.py / serve.bat）
-├── starrail_data/        # 轻量运行时定位模块（hub.py：bootstrap.json / 三层包检测 / services.json）
-├── config/app.json       # 应用本体自更新仓库配置
-├── docs/                 # 生态协同规范与 StarRailCore 拆分协议
-└── tests/                # Python 回归测试（test_module.py）与 jsdom 前端测试（ui.test.js）
+StarRailMagicData/
+├── module.json               # 模块元数据（供 StarRailToolbox 识别图标、端口、内嵌与依赖）
+├── VERSION                   # 应用版本号
+├── config/app.json           # 本体自更新仓库与镜像源配置
+├── docs/CONTRACT.md          # 全生态统一契约（只读同步自 StarRailCore）
+├── starrail_data/hub.py      # 轻量 Hub 协议（bootstrap.json 定位、底库三包检测、服务发现）
+├── scripts/
+│   ├── desktop.py            # pywebview 无边框桌面入口（支持 --no-gui / --smoke-test）
+│   ├── serve.py              # 本地 HTTP 服务（优先映射 <dataRoot>/data/，127.0.0.1:8731）
+│   ├── self_update.py        # 应用本体增量自更新与回滚
+│   └── package.py            # 打包 release / app-patch / src 及 .sha256 校验文件
+├── tests/
+│   ├── test_module.py        # Hub 定位、三包检测与安全校验单元测试
+│   └── ui.test.js            # 前端渲染与交互逻辑自动化测试
+└── web/                      # 纯前端静态页面（index.html / style.css / app.js / detail.js / trace.js / assets/app.svg）
 ```
 
-### 运行自动化测试
+常用开发命令：
+```powershell
+# 1. 启动本地桌面窗口（需已配置 <dataRoot>/data/ 或设置 $env:STARRAIL_DATA_DIR）
+python scripts/desktop.py
 
-```bash
-# Python 回归测试（路径定位、外部数据映射、本体升级回滚、防路径穿越）
+# 2. 仅启动本地 HTTP 服务（无窗口内嵌模式）
+python scripts/desktop.py --no-gui
+
+# 3. 运行自动化测试
 python tests/test_module.py
-
-# 前端回归测试（需 tests/ 下已安装 jsdom，自动从 <dataRoot>/data/ 读取 StarRailCore 数据）
 node tests/ui.test.js
-```
 
-### 打包发行（双包并行）
-
-```bash
-# 生成完整桌面发行包（~14.5 MB）与软件内增量补丁包（~0.1 MB）
-python scripts/package.py --target release
-python scripts/package.py --target app-patch
+# 4. 生成发行包、增量补丁包与 .sha256 校验文件
+python scripts/package.py --target all
 ```
 
 ---
 
-## 📄 开源协议
+## 6. 免责声明与开源协议
 
-- 本仓库程序代码采用 [MIT License](LICENSE)。
-- 外部引用的《崩坏：星穹铁道》游戏数据与图片素材均由独立底库 `StarRailCore` 管理，版权归米哈游（miHoYo / HoYoverse）及相关开源数据项目所有，仅供玩家学习与离线查询使用。
+- 《崩坏：星穹铁道》相关游戏角色名称、图标、立绘与文本素材版权均归 **米哈游（miHoYo / HoYoverse）** 所有。本项目为非商业开源工具前端，不直接分发游戏版权美术资源。
+- 数据底库由上游开源项目 [StarRailCore](https://github.com/MingShengZouZu/StarRailCore) 与社区资料整理提供。
+- 本项目源代码采用 [MIT License](LICENSE) 开源许可。

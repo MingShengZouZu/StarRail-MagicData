@@ -8,10 +8,10 @@
       appEl.innerHTML = `
         <section class="panel core-missing-card" id="core-missing-panel">
           <h2>✦ 尚未检测到 StarRailCore 基础数据包</h2>
-          <p class="hint">StarRail MagicData 已解耦为纯图鉴前端，数据与立绘素材统一存放于共享数据目录 <code>&lt;dataRoot&gt;/data/</code>。</p>
+          <p class="hint">StarRailMagicData 已解耦为纯图鉴前端，数据与立绘素材统一存放于共享数据目录 <code>&lt;dataRoot&gt;/data/</code>。</p>
           <div class="hub-root-box"><code id="core-miss-dir">正在读取当前共享数据目录…</code></div>
           <ul class="core-miss-steps">
-            <li>通过 <b>StarRail-Toolbox</b> 一键下载 <code>core-meta</code> + <code>icons-common</code>（以及可选高清包 <code>art-hd</code>）；</li>
+            <li>通过 <b>StarRailToolbox</b> 一键下载 <code>core-meta</code> + <code>icons-common</code>（以及可选高清包 <code>art-hd</code>）；</li>
             <li>或将已有的共享数据目录指向包含 <code>data.json</code> / <code>data.js</code> 的位置。</li>
           </ul>
           <div class="upd-actions">
@@ -35,6 +35,17 @@
           const pyApi = window.pywebview && window.pywebview.api;
           if (pyApi && typeof pyApi.pick_data_root === 'function') {
             try { picked = await pyApi.pick_data_root(); } catch (e) { /* ignore */ }
+          }
+          if (!picked && apiBase) {
+            try {
+              const pr = await fetch(apiBase + '/hub/pick-data-root', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
+                body: '{}',
+              });
+              const pj = await pr.json();
+              if (pj && pj.ok && pj.path) picked = pj.path;
+            } catch (e) { /* fallback to prompt */ }
           }
           if (!picked) picked = window.prompt('请输入 StarRailHub 共享数据根目录（其下应有 data/ 子目录）：', '') || '';
           picked = picked.trim();
@@ -334,6 +345,17 @@
       if (pyApi && typeof pyApi.pick_data_root === 'function') {
         try {
           picked = await pyApi.pick_data_root();
+        } catch (e) { /* fallback */ }
+      }
+      if (!picked && API) {
+        try {
+          const pr = await fetch(API + '/hub/pick-data-root', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-SR-Request': '1' },
+            body: '{}',
+          });
+          const pj = await pr.json();
+          if (pj && pj.ok && pj.path) picked = pj.path;
         } catch (e) { /* fallback to prompt */ }
       }
       if (!picked) {

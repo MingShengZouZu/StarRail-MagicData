@@ -55,7 +55,59 @@ NO_BROWSER = "--no-browser" in sys.argv or os.environ.get("SR_NO_BROWSER") == "1
 READONLY = "--readonly" in sys.argv or os.environ.get("SR_READONLY") == "1"
 CAN_UPDATE = (not READONLY) and os.path.isfile(UPDATE)
 def _allowed_origins():
-    return {"http://127.0.0.1:%d" % SERVER_PORT, "http://localhost:%d" % SERVER_PORT}
+    return {
+        "http://127.0.0.1:%d" % SERVER_PORT,
+        "http://localhost:%d" % SERVER_PORT,
+        "http://127.0.0.1:8730",
+        "http://localhost:8730",
+    }
+
+
+def _allowed_hosts():
+    return {
+        "127.0.0.1:%d" % SERVER_PORT,
+        "localhost:%d" % SERVER_PORT,
+        "127.0.0.1",
+        "localhost",
+    }
+
+
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _get_listening_tcp_ports():
+    """Windows 下通过 iphlpapi.GetTcpTable 毫秒级获取本机 LISTEN 端口集合（CONTRACT §4.3）。"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        import struct
+        iphlpapi = ctypes.windll.iphlpapi
+        size = ctypes.c_ulong(0)
+        ERROR_INSUFFICIENT_BUFFER = 122
+        rc = iphlpapi.GetTcpTable(None, ctypes.byref(size), False)
+        if rc not in (0, ERROR_INSUFFICIENT_BUFFER) or size.value <= 0:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        rc = iphlpapi.GetTcpTable(buf, ctypes.byref(size), False)
+        if rc != 0:
+            return None
+        raw = buf.raw
+        num = struct.unpack_from("<I", raw, 0)[0]
+        ports = set()
+        MIB_TCP_STATE_LISTEN = 2
+        offset = 4
+        for _ in range(num):
+            if offset + 20 > len(raw):
+                break
+            state, _local_addr, local_port_net = struct.unpack_from("<III", raw, offset)
+            if state == MIB_TCP_STATE_LISTEN:
+                port_host = socket.ntohs(local_port_net & 0xFFFF)
+                ports.add(port_host)
+            offset += 20
+        return ports
+    except Exception:
+        return None
 
 
 SERVER_PORT = PORT
@@ -333,8 +385,11 @@ class Srv(ThreadingHTTPServer):
 
 def _is_our_server(port=None):
     target = PORT if port is None else port
+    listening = _get_listening_tcp_ports()
+    if listening is not None and target not in listening:
+        return False
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/api/status" % target, timeout=1.5) as r:
+        with _NO_PROXY_OPENER.open("http://127.0.0.1:%d/api/status" % target, timeout=1.5) as r:
             return json.loads(r.read().decode("utf-8")).get("server") == "serve.py"
     except Exception:
         return False
@@ -480,6 +535,16 @@ def _save_inventory(body):
         return None, "missing items or stamina"
 
     with INVENTORY_LOCK:
+        # 前向无损合并：读取旧 JSON 全部未知顶层字段与子字段（CONTRACT §4.1）
+        raw_existing = {}
+        if os.path.isfile(INVENTORY_PATH):
+            try:
+                with open(INVENTORY_PATH, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    raw_existing = loaded
+            except Exception:
+                raw_existing = {}
         prev = _load_inventory_unlocked()
         if raw_items is not None:
             clean_items = {}
@@ -492,32 +557,36 @@ def _save_inventory(body):
             clean_items = dict(prev.get("items") or {})
 
         if raw_stamina is not None:
-            power = _num(raw_stamina.get("power"), 0)
-            power_max = _num(raw_stamina.get("powerMax"), 300) or 300
-            reserved = _num(raw_stamina.get("reservedPower"), 0)
-            fuel = _num(raw_stamina.get("fuel"), 0)
-            fuel_val = _num(raw_stamina.get("fuelPowerValue"), 60) or 60
+            prev_stamina = raw_existing.get("stamina") if isinstance(raw_existing.get("stamina"), dict) else {}
+            stamina_obj = dict(prev_stamina)
+            stamina_obj.update(raw_stamina)
+            power_raw = raw_stamina.get("power") if "power" in raw_stamina else raw_stamina.get("current", stamina_obj.get("power", 0))
+            max_raw = raw_stamina.get("powerMax") if "powerMax" in raw_stamina else raw_stamina.get("max", stamina_obj.get("powerMax", 300))
+            res_raw = raw_stamina.get("reservedPower") if "reservedPower" in raw_stamina else raw_stamina.get("reserve", stamina_obj.get("reservedPower", 0))
+            power = _num(power_raw, 0)
+            power_max = _num(max_raw, 300) or 300
+            reserved = _num(res_raw, 0)
+            fuel = _num(raw_stamina.get("fuel", stamina_obj.get("fuel", 0)), 0)
+            fuel_val = _num(raw_stamina.get("fuelPowerValue", stamina_obj.get("fuelPowerValue", 60)), 60) or 60
             total_avail = _num(raw_stamina.get("totalAvailablePower"), power + reserved + fuel * fuel_val)
-            stamina_obj = {
-                "schema": str(raw_stamina.get("schema") or "starrail-magicdata-stamina-v1"),
-                "source": str(raw_stamina.get("source") or body.get("source") or ""),
-                "updatedAt": str(raw_stamina.get("updatedAt") or body.get("updatedAt") or ""),
+            stamina_obj.update({
                 "power": power,
                 "powerMax": power_max,
                 "reservedPower": reserved,
                 "fuel": fuel,
                 "fuelPowerValue": fuel_val,
                 "totalAvailablePower": total_avail,
-                "stellarJade": _num(raw_stamina.get("stellarJade"), 0),
-            }
+                "stellarJade": _num(raw_stamina.get("stellarJade", stamina_obj.get("stellarJade", 0)), 0),
+            })
         else:
-            stamina_obj = prev.get("stamina")
+            stamina_obj = raw_existing.get("stamina") if isinstance(raw_existing.get("stamina"), dict) else prev.get("stamina")
 
         rev = max(INVENTORY_REV[0], int(prev.get("rev") or 0)) + 1
         INVENTORY_REV[0] = rev
         now_iso = time.strftime("%Y-%m-%dT%H:%M:%S")
-        record = {
-            "schema": str(body.get("schema") or "starrail-magicdata-inventory-v1"),
+        record = dict(raw_existing)
+        record.update({
+            "schema": str(body.get("schema") or raw_existing.get("schema") or "starrail-inventory-v1"),
             "source": str(body.get("source") or prev.get("source") or ""),
             "updatedAt": str(body.get("updatedAt") or now_iso),
             "receivedAt": now_iso,
@@ -525,7 +594,7 @@ def _save_inventory(body):
             "items": clean_items,
             "stamina": stamina_obj,
             "rev": rev,
-        }
+        })
         os.makedirs(os.path.dirname(INVENTORY_PATH), exist_ok=True)
         tmp_path = INVENTORY_PATH + ".tmp"
         with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
@@ -682,7 +751,12 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     dr = ""
                     core_info = None
-                return self._json(200, {"ok": True, "generatedAt": meta.get("generatedAt"),
+                try:
+                    app_ver = _load_self_update().read_version()
+                except Exception:
+                    app_ver = ""
+                return self._json(200, {"ok": True, "version": app_ver,
+                                        "generatedAt": meta.get("generatedAt"),
                                         "counts": meta.get("counts"), "log": log,
                                         "busy": UPDATE_LOCK.locked(),
                                         "canUpdate": CAN_UPDATE,
@@ -720,6 +794,10 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_file(full)
 
     def _guard(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host and host not in _allowed_hosts():
+            self._json(403, {"ok": False, "error": "host not allowed"})
+            return False
         origin = self.headers.get("Origin", "")
         if origin and origin not in _allowed_origins():
             self._json(403, {"ok": False, "error": "origin not allowed"})
@@ -736,6 +814,10 @@ class Handler(BaseHTTPRequestHandler):
             return None, (400, "invalid Content-Length")
         if length < 0 or length > 1048576:
             return None, (413, "payload too large")
+        if length > 0:
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" not in ctype:
+                return None, (415, "Content-Type must be application/json")
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
         except Exception:
@@ -760,6 +842,24 @@ class Handler(BaseHTTPRequestHandler):
             if not self._guard():
                 return
             return self._json(200, _clear_inventory())
+        if path == "/api/hub/pick-data-root":
+            if not self._guard():
+                return
+            picked = ""
+            try:
+                import tkinter as tk
+                from tkinter import filedialog
+                root_tk = tk.Tk()
+                root_tk.withdraw()
+                try:
+                    root_tk.attributes("-topmost", True)
+                except Exception:
+                    pass
+                picked = filedialog.askdirectory(title="选择 StarRailHub 共享数据目录（<dataRoot>）") or ""
+                root_tk.destroy()
+            except Exception:
+                picked = ""
+            return self._json(200, {"ok": True, "path": picked})
         if path == "/api/hub/data-root":
             if not self._guard():
                 return

@@ -1,7 +1,8 @@
 {
-  "name": "StarRail MagicData",
-  "repo": "MingShengZouZu/StarRail-MagicData",
+  "name": "StarRailMagicData",
+  "repo": "MingShengZouZu/StarRailMagicData",
   "mirrors": [
+    "https://ghfast.top/",
     "https://ghproxy.net/",
     ""
   ]

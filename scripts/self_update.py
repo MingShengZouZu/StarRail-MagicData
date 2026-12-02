@@ -30,6 +30,7 @@ BACKUP_LATEST = os.path.join(BACKUP_ROOT, "app-latest.json")
 # 严格程序本体白名单（任何不在此范围内的文件一律跳过，绝不覆盖用户素材/数据/配置）
 ALLOWED_EXACT = {
     "VERSION",
+    "module.json",
     "pyproject.toml",
     "README.md",
     "scripts/serve.bat",
@@ -39,6 +40,7 @@ ALLOWED_EXACT = {
     "web/app.js",
     "web/detail.js",
     "web/trace.js",
+    "web/assets/app.svg",
 }
 
 

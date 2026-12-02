@@ -19,6 +19,7 @@ import argparse
 import ctypes
 import glob
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -38,11 +39,11 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from starrail_data import hub as _hub_mod  # noqa: E402, F401 (ensure PyInstaller bundles it)
 
-WINDOW_TITLE = "StarRail MagicData · 崩铁奇妙数据库"
+WINDOW_TITLE = "StarRailMagicData · 崩铁奇妙数据库"
 DEFAULT_WIDTH = 1320
 DEFAULT_HEIGHT = 860
 MIN_SIZE = (960, 640)
-BG_COLOR = "#0b0f1a"
+BG_COLOR = "#080b14"
 PROFILE_DIR = os.path.join(ROOT, "data", "webview_profile")
 
 
@@ -377,12 +378,25 @@ def main(argv=None) -> int:
         httpd, port, already_running = serve.start_server(args.port)
         if not already_running and httpd is None:
             return 1
+        stop_ev = threading.Event()
+
+        def _on_term(_signum, _frame):
+            stop_ev.set()
+
+        for _sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None)):
+            if _sig is not None:
+                try:
+                    signal.signal(_sig, _on_term)
+                except Exception:
+                    pass
+
         if httpd is not None:
             server_thread = threading.Thread(target=httpd.serve_forever, name="sr-http", daemon=True)
             server_thread.start()
         try:
-            while True:
-                time.sleep(1.0)
+            while not stop_ev.is_set():
+                stop_ev.wait(0.5)
+            return 0
         except KeyboardInterrupt:
             return 0
         finally:
@@ -555,7 +569,8 @@ def main(argv=None) -> int:
 
     def _smoke_worker(win):
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5) as r:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(f"http://127.0.0.1:{port}/api/status", timeout=5) as r:
                 if r.status != 200:
                     smoke_ok[0] = False
             time.sleep(1.5)

@@ -1,0 +1,14 @@
+{
+  "id": "magicdata",
+  "name": "StarRailMagicData（视觉图鉴）",
+  "type": "standalone-app",
+  "port": 8731,
+  "supportsEmbed": true,
+  "exe": "StarRailMagicData.exe",
+  "icon": "web/assets/app.svg",
+  "requires": [
+    "core-meta",
+    "icons-common",
+    "art-hd"
+  ]
+}

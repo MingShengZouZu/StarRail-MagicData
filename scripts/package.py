@@ -31,8 +31,8 @@ SKIP_EXT = {".pyc", ".map"}
 RELEASE = {
     "kind": "release",
     "dirs": ["web", "starrail_data", "config", "_internal"],
-    "files": ["LICENSE", "VERSION", "pyproject.toml",
-              "StarRail MagicData.exe", "StarRail MagicData.exe.config",
+    "files": ["LICENSE", "VERSION", "module.json", "pyproject.toml",
+              "StarRailMagicData.exe", "StarRailMagicData.exe.config",
               "scripts/_py.bat", "scripts/serve.bat", "scripts/serve.py",
               "scripts/desktop.py", "scripts/self_update.py"],
     "skip": {"starrail_data/data", "web/assets/icon", "web/assets/image", "web/assets/preview"},
@@ -41,8 +41,8 @@ RELEASE = {
 SRC = {
     "kind": "src",
     "dirs": ["scripts", "tests", "starrail_data", "config", "docs"],
-    "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
-              "web/assets/bg/starfield.png", "web/assets/app.ico",
+    "files": ["LICENSE", "README.md", "VERSION", "module.json", "pyproject.toml",
+              "web/assets/bg/starfield.png", "web/assets/app.ico", "web/assets/app.svg",
               "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css"],
     "skip": {"starrail_data/data"},
 }
@@ -50,7 +50,8 @@ SRC = {
 APP_PATCH = {
     "kind": "app-patch",
     "dirs": ["scripts", "starrail_data"],
-    "files": ["LICENSE", "README.md", "VERSION", "pyproject.toml",
+    "files": ["LICENSE", "README.md", "VERSION", "module.json", "pyproject.toml",
+              "web/assets/app.svg",
               "web/index.html", "web/app.js", "web/trace.js", "web/detail.js", "web/style.css"],
     "skip": {"starrail_data/data"},
 }
@@ -288,7 +289,7 @@ def build(target, version, no_zip=False):
                     "sha256": sha256(os.path.join(stage, "INSTALL.md"))})
 
     manifest = {
-        "name": "StarRailData",
+        "name": "StarRailMagicData",
         "kind": target,
         "version": version,
         "schemaVersion": (1 if target == "release" else None),
@@ -296,11 +297,10 @@ def build(target, version, no_zip=False):
         "counts": counts,
         "dataGeneratedAt": data_gen,
         "entrypoints": (
-            {"desktop": "StarRail MagicData.exe", "web": "web/index.html",
-             "server": "scripts/serve.bat", "data": "web/data.json", "verify": "python scripts/verify.py"}
+            {"desktop": "StarRailMagicData.exe", "web": "web/index.html",
+             "server": "scripts/serve.bat", "verify": "python scripts/verify.py"}
             if target == "release" else
-            {"desktop": "python scripts/desktop.py", "build": "python scripts/build.py --offline",
-             "update": "python scripts/update.py", "validate": "python scripts/validate.py",
+            {"desktop": "python scripts/desktop.py",
              "serve": "scripts/serve.bat", "package": "python scripts/package.py"}
         ),
         "files": sorted(entries, key=lambda e: e["path"]),
@@ -313,15 +313,20 @@ def build(target, version, no_zip=False):
         return 0
 
     os.makedirs(DIST, exist_ok=True)
-    zpath = os.path.join(DIST, "StarRailData-%s-%s.zip" % (version, target))
-    root_name = "StarRailData-%s-%s" % (version, target)
+    zname = "StarRailMagicData-%s-%s.zip" % (version, target)
+    zpath = os.path.join(DIST, zname)
+    root_name = "StarRailMagicData-%s-%s" % (version, target)
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for base, _dirs, names in os.walk(stage):
             for name in sorted(names):
                 ap = os.path.join(base, name)
                 rel = os.path.relpath(ap, stage).replace(os.sep, "/")
                 z.write(ap, root_name + "/" + rel)
-    print("  已打包 %s（%.1f MB）" % (zpath, os.path.getsize(zpath) / 1048576.0))
+    zhash = sha256(zpath)
+    sha_path = zpath + ".sha256"
+    with open(sha_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("%s  %s\n" % (zhash, zname))
+    print("  已打包 %s（%.2f MB，sha256=%s…）" % (zpath, os.path.getsize(zpath) / 1048576.0, zhash[:12]))
     return 0
 
 

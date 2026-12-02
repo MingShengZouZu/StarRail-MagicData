@@ -1,29 +1,66 @@
 :root {
   color-scheme: dark;
-  --bg: #070a12;
-  --bg2: #0e1320;
-  --card: rgba(15, 20, 33, .84);
-  --card2: rgba(22, 28, 46, .9);
-  --line: rgba(228, 195, 120, .16);
-  --txt: #edf0f7;
-  --dim: #8f9bb2;
-  --fg: var(--txt);
-  --fg2: #c6cfdf;
-  --fg3: var(--dim);
-  --gold: #e4c378;
-  --gold-hi: #f6e0a2;
+
+  /* StarRailHub Design System v1（对齐 StarRailCore/docs/sr-tokens.css） */
+  --sr-bg: #080b14;
+  --sr-bg-2: #0e1320;
+  --sr-surface: rgba(15, 20, 33, 0.84);
+  --sr-surface-hi: rgba(22, 28, 46, 0.92);
+  --sr-line: rgba(228, 195, 120, 0.16);
+  --sr-line-strong: rgba(228, 195, 120, 0.42);
+  --sr-txt: #edf0f7;
+  --sr-txt-2: #c6cfdf;
+  --sr-dim: #8f9bb2;
+  --sr-gold: #e4c378;
+  --sr-gold-hi: #f6e0a2;
+  --sr-gold-soft: rgba(228, 195, 120, 0.14);
+  --sr-tech: #6ea8fe;
+  --sr-tech-soft: rgba(110, 168, 254, 0.14);
+  --sr-ok: #34d399;
+  --sr-ok-soft: rgba(52, 211, 153, 0.14);
+  --sr-warn: #f5b95b;
+  --sr-warn-soft: rgba(245, 185, 91, 0.14);
+  --sr-danger: #ef6f7c;
+  --sr-danger-soft: rgba(239, 111, 124, 0.14);
+  --sr-r5: #e0b45c;
+  --sr-r4: #b07fe0;
+  --sr-r3: #5a9fd4;
+  --sr-r2: #6cbb8a;
+  --sr-r1: #8a8f99;
+  --sr-radius: 12px;
+  --sr-radius-sm: 8px;
+  --sr-radius-pill: 999px;
+  --sr-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --sr-ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --sr-dur-fast: 150ms;
+  --sr-dur-mid: 240ms;
+  --sr-dur-slow: 360ms;
+
+  /* 本地历史别名映射到 --sr-* */
+  --bg: var(--sr-bg);
+  --bg2: var(--sr-bg-2);
+  --card: var(--sr-surface);
+  --card2: var(--sr-surface-hi);
+  --line: var(--sr-line);
+  --txt: var(--sr-txt);
+  --dim: var(--sr-dim);
+  --fg: var(--sr-txt);
+  --fg2: var(--sr-txt-2);
+  --fg3: var(--sr-dim);
+  --gold: var(--sr-gold);
+  --gold-hi: var(--sr-gold-hi);
   --accent: #d8b263;
-  --tech: #6ea8fe;
-  --r5: #e0b45c;
-  --r4: #b07fe0;
-  --r3: #5a9fd4;
-  --r2: #6cbb8a;
-  --r1: #8a8f99;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur-fast: 150ms;
-  --dur-mid: 240ms;
-  --dur-slow: 360ms;
+  --tech: var(--sr-tech);
+  --r5: var(--sr-r5);
+  --r4: var(--sr-r4);
+  --r3: var(--sr-r3);
+  --r2: var(--sr-r2);
+  --r1: var(--sr-r1);
+  --ease-out: var(--sr-ease-out);
+  --ease-std: var(--sr-ease-std);
+  --dur-fast: var(--sr-dur-fast);
+  --dur-mid: var(--sr-dur-mid);
+  --dur-slow: var(--sr-dur-slow);
 }
 
 * { box-sizing: border-box; }
@@ -31,7 +68,13 @@
 html {
   scrollbar-gutter: stable;
   overflow-x: clip;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(228, 195, 120, 0.24) transparent;
 }
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(228, 195, 120, 0.22); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(228, 195, 120, 0.44); }
 
 body {
   margin: 0;
@@ -45,15 +88,17 @@ body {
   background-size: auto, auto, 48px 48px, 48px 48px, cover, auto;
   color: var(--txt);
   font: 15px/1.6 "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
   min-height: 100vh;
 }
 
 .topbar {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; justify-content: space-between; gap: 20px;
-  padding: 10px clamp(14px, 3vw, 40px);
-  background: rgba(11, 13, 20, .82);
-  backdrop-filter: blur(12px);
+  min-height: 54px;
+  padding: 7px clamp(14px, 3vw, 40px);
+  background: rgba(8, 11, 20, .86);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
