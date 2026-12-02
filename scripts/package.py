@@ -207,7 +207,7 @@ RELEASE_README = '''# StarRailData 发行版 {version}
 
 ## 外部数据与生态协同
 
-本应用优先从 StarRailHub 共享数据目录 `<dataRoot>/data/` 读取 `StarRailCore` 三层数据包（`core-meta` / `icons-common` / `art-hd`），与 `StarRail-Calc` 及其他崩铁工具共用同一份数据与缓存。
+本应用优先从 StarRailHub 共享数据目录 `<dataRoot>/data/` 读取 `StarRailCore` 三层数据包（`core-meta` / `icons-common` / `art-hd`），与 `StarRailCalc` 及其他崩铁工具共用同一份数据与缓存。
 
 ## 精度
 

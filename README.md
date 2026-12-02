@@ -21,16 +21,16 @@
 
 ## 1. 界面预览
 
-遵循 **StarRailHub Design System v1**（星穹黑金智库风，详见 [docs/CONTRACT.md §8](docs/CONTRACT.md)），原生支持无边框独立桌面端与 `StarRailToolbox` 多标签内嵌模式：
+遵循 **StarRailHub Design System v1**（星穹黑金智库风，详见 [StarRailCore/docs/CONTRACT.md §8](https://github.com/MingShengZouZu/StarRailCore/blob/main/docs/CONTRACT.md)），原生支持无边框独立桌面端与 `StarRailToolbox` 多标签内嵌模式：
 
 | 角色图鉴首页（94 名角色多维检索） | 角色详情页（高清立绘 / 养成材料 / 刷取路线） |
 | :---: | :---: |
-| ![角色图鉴首页](docs/screenshots/home.png) | ![角色详情页](docs/screenshots/detail.png) |
+| ![角色图鉴首页](docs/screenshots/home.webp) | ![角色详情页](docs/screenshots/detail.webp) |
 
 <details>
 <summary>展开查看：交互式星轨行迹树</summary>
 
-![交互式星轨行迹树](docs/screenshots/trace.png)
+![交互式星轨行迹树](docs/screenshots/trace.webp)
 
 </details>
 
@@ -57,9 +57,9 @@ flowchart TB
 | `StarRailToolbox` | [MingShengZouZu/StarRailToolbox](https://github.com/MingShengZouZu/StarRailToolbox) | 可选模块管家、多源下载器与多标签内嵌工作台 | `127.0.0.1:8730` |
 | `StarRailCalc` | [MingShengZouZu/StarRailCalc](https://github.com/MingShengZouZu/StarRailCalc) | 独立养成材料计算与刷取规划工作台 | `127.0.0.1:8732` |
 | `StarRailOCR` | [MingShengZouZu/StarRailOCR](https://github.com/MingShengZouZu/StarRailOCR) | 零点击背包材料与开拓力 OCR 识别工具 | `127.0.0.1:8733` |
-| `StarRailRunner` | *即将公开* | 自动化执行器前端（驱动外部小助手刷本） | `127.0.0.1:8734` |
+| `StarRailRunner` | [MingShengZouZu/StarRailRunner](https://github.com/MingShengZouZu/StarRailRunner) | 自动化执行器前端（驱动外部小助手刷本） | `127.0.0.1:8734` |
 
-> 全生态统一接口契约与视觉规范见上游权威文档：[StarRailCore/docs/CONTRACT.md](https://github.com/MingShengZouZu/StarRailCore/blob/main/docs/CONTRACT.md)（本仓同步镜像：[docs/CONTRACT.md](docs/CONTRACT.md)）。
+> 全生态统一接口契约与视觉规范见上游权威文档：[StarRailCore/docs/CONTRACT.md](https://github.com/MingShengZouZu/StarRailCore/blob/main/docs/CONTRACT.md)。
 
 ---
 
@@ -93,7 +93,7 @@ StarRailMagicData/
 ├── module.json               # 模块元数据（供 StarRailToolbox 识别图标、端口、内嵌与依赖）
 ├── VERSION                   # 应用版本号
 ├── config/app.json           # 本体自更新仓库与镜像源配置
-├── docs/CONTRACT.md          # 全生态统一契约（只读同步自 StarRailCore）
+├── AGENTS.md                 # 全生态开发铁律（指向 StarRailCore/docs/CONTRACT.md）
 ├── starrail_data/hub.py      # 轻量 Hub 协议（bootstrap.json 定位、底库三包检测、服务发现）
 ├── scripts/
 │   ├── desktop.py            # pywebview 无边框桌面入口（支持 --no-gui / --smoke-test）
