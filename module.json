@@ -1,7 +1,7 @@
 {
   "id": "magicdata",
   "name": "StarRailMagicData（视觉图鉴）",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "type": "standalone-app",
   "description": "《崩坏：星穹铁道》纯视觉图鉴与数据观察前端，零内置游戏数据单向消费 StarRailCore",
   "repo": "MingShengZouZu/StarRailMagicData",
